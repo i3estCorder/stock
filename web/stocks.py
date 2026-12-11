@@ -14,7 +14,7 @@ from fastapi.templating import Jinja2Templates
 import fundamentals
 import screener
 import toss_api as toss
-from indicators import chart_values
+import candles
 from toss_api import last_session, NEW_YORK
 from stock_search import resolve, search
 
@@ -22,14 +22,11 @@ ROOT = Path(__file__).resolve().parents[1]
 WATCHLIST = ROOT/'data'/'watchlist.json'
 WATCHLIST_LIMIT = 50
 WATCHLIST_LOCK = threading.Lock()
-VISIBLE_BARS = 252
-WARMUP_BARS = 100
 QUOTE_SECONDS = 15
 NO_STORE = {'Cache-Control': 'no-store'}
 
 CACHE_LOCK = threading.Lock()
 QUOTES = {}
-CHARTS = {}
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent/'templates')
 
@@ -63,18 +60,6 @@ def quotes(symbols):
             for item in result:
                 QUOTES[item['symbol']] = (now, dict(price=float(item['lastPrice']), time=item['timestamp'], currency=item['currency']))
         return {s: QUOTES[s][1] for s in symbols if s in QUOTES}
-
-
-def daily(symbol):
-    """Completed daily candles, kept in memory until the next session closes."""
-    end = last_session()
-    with CACHE_LOCK:
-        if symbol not in CHARTS or CHARTS[symbol][0] != end:
-            candles, _ = toss.fetch(symbol, VISIBLE_BARS+WARMUP_BARS, end, toss.token(), allow_partial=True, page_pause=.3)
-            while len(CHARTS) >= 100:
-                CHARTS.pop(next(iter(CHARTS)))
-            CHARTS[symbol] = (end, candles)
-        return CHARTS[symbol][1]
 
 
 # ---------- watchlist ----------
@@ -188,16 +173,16 @@ def quotes_api(symbols: str = ''):
         raise HTTPException(503, '현재가를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.') from None
 
 
-@router.get('/api/stocks/{symbol}/chart')
-def chart_api(symbol: str):
+@router.get('/api/stocks/{symbol}/candles')
+def candles_api(symbol: str, interval: str = '1d', extend: str = '0'):
+    if interval not in candles.INTERVALS or extend not in ('0','1'):
+        raise HTTPException(400, '차트 주기를 확인해 주세요.')
     stock = find(symbol)
     try:
-        candles = daily(stock['symbol'])
-        count = min(VISIBLE_BARS, len(candles))
-        points = chart_values(candles, count)
+        result = candles.chart(stock['symbol'], interval, extend == '1')
     except (OSError, ValueError, KeyError, TypeError):
         raise HTTPException(503, '가격 데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.') from None
-    return JSONResponse(dict(symbol=stock['symbol'], name=stock['name'], interval='1d', points=points), headers=NO_STORE)
+    return JSONResponse(dict(symbol=stock['symbol'], name=stock['name'], **result), headers=NO_STORE)
 
 
 @router.get('/api/stocks/{symbol}/fundamentals')

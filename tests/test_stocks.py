@@ -13,7 +13,7 @@ class StockTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         self.path=Path(self.tmp.name)/'data'/'watchlist.json'
-        self.settings=[patch.object(stocks,'WATCHLIST',self.path),patch.object(stocks,'QUOTES',{}),patch.object(stocks,'CHARTS',{}),
+        self.settings=[patch.object(stocks,'WATCHLIST',self.path),patch.object(stocks,'QUOTES',{}),
                        patch.object(stocks,'resolve',side_effect=lambda s:APPLE if s.upper()=='AAPL' else None),
                        patch.object(stocks.toss,'token',return_value='test')]
         for setting in self.settings:setting.start()
@@ -56,11 +56,15 @@ class StockTests(unittest.TestCase):
             self.assertEqual(request.call_count,1)
         self.assertEqual(self.client.get('/api/quotes?symbols=').status_code,400)
 
-    def test_chart_hides_warmup(self):
-        start=dt.date(2025,1,1)
-        candles=[dict(timestamp=(start+dt.timedelta(days=i)).isoformat()+'T14:00:00+09:00',openPrice=100+i,highPrice=101+i,lowPrice=99+i,closePrice=100+i,volume=1) for i in range(352)]
-        with patch.object(stocks.toss,'fetch',return_value=(candles,2)):points=self.client.get('/api/stocks/AAPL/chart').json()['points']
-        self.assertEqual(len(points),252);self.assertIsNotNone(points[0]['signal'])
+    def test_candles_endpoint(self):
+        url='/api/stocks/AAPL/candles'
+        self.assertEqual(self.client.get(url+'?interval=other').status_code,400)
+        with patch.object(stocks.candles,'chart',side_effect=ValueError('private')):
+            r=self.client.get(url)
+        self.assertEqual(r.status_code,503);self.assertNotIn('private',r.text)
+        page=self.client.get('/stocks/AAPL').text
+        self.assertIn('lightweight-charts.standalone.production.js',page)
+        self.assertIn('전체 화면',page)
 
     def test_unfinished_new_york_session_is_excluded(self):
         at=lambda *v:dt.datetime(*v,tzinfo=stocks.NEW_YORK)

@@ -93,23 +93,16 @@ def rsi(values, period=14):
     return result
 
 
-def chart_values(candles, visible_count):
-    if not 1<=visible_count<=len(candles):raise ValueError('Invalid visible candle count')
-    closes=[]
-    for candle in candles:
-        numbers=[float(candle[k]) for k in ('openPrice','highPrice','lowPrice','closePrice','volume')]
-        if not all(math.isfinite(v) for v in numbers) or min(numbers[:4])<=0 or numbers[4]<0:
-            raise ValueError('Invalid OHLCV')
-        if numbers[2]>min(numbers[0],numbers[3]) or numbers[1]<max(numbers[0],numbers[3]):raise ValueError('Invalid OHLC range')
-        closes.append(numbers[3])
-    rsi_values=rsi(closes);fast,slow=ema(closes,12),ema(closes,26)
-    macd=[a-b if a is not None and b is not None else None for a,b in zip(fast,slow)]
-    signal=ema(macd,9)
-    histogram=[a-b if a is not None and b is not None else None for a,b in zip(macd,signal)]
-    points=[]
-    for i in range(len(candles)-visible_count,len(candles)):
-        c=candles[i]
-        points.append(dict(date=c['timestamp'][:10],open=float(c['openPrice']),high=float(c['highPrice']),
-                           low=float(c['lowPrice']),close=closes[i],volume=float(c['volume']),
-                           rsi=rsi_values[i],macd=macd[i],signal=signal[i],histogram=histogram[i]))
-    return points
+def chart_indicators(points):
+    closes = [p['close'] for p in points]
+    volumes = [p['volume'] for p in points]
+    strength = rsi(closes)
+    fast, slow = ema(closes,12), ema(closes,26)
+    macd = [a-b if b is not None else None for a,b in zip(fast,slow)]
+    signal = ema(macd,9)
+    for i,p in enumerate(points):
+        for name, values, period in [(f'ma{n}',closes,n) for n in (5,20,60,120)]+[
+                ('volume_ma20',volumes,20), ('rsi_signal',strength,14)]:
+            p[name] = math.fsum(values[i-period+1:i+1])/period if i>=period-1 and values[i-period+1] is not None else None
+        p.update(rsi=strength[i], macd=macd[i], signal=signal[i],
+                 histogram=macd[i]-signal[i] if signal[i] is not None else None)

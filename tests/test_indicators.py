@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
-from indicators import chart_values,ema,rsi,technical_values,TECHNICAL_FIELDS
+from indicators import chart_indicators,ema,rsi,technical_values,TECHNICAL_FIELDS
 
 
 def candles(count):
@@ -59,22 +59,16 @@ class IndicatorTests(unittest.TestCase):
         self.assertIsNone(ema([100]*40,12)[10])
         self.assertEqual(ema([100]*40,12)[11],100)
 
-    def test_macd_seed_and_linear_ramp(self):
-        values=chart_values(candles(60),60)
-        self.assertIsNone(values[24]['macd'])
-        self.assertAlmostEqual(values[25]['macd'],7)
-        self.assertIsNone(values[32]['signal'])
-        self.assertAlmostEqual(values[33]['signal'],7)
-        self.assertAlmostEqual(values[-1]['histogram'],0)
-
-    def test_warmup_and_no_future_lookahead(self):
-        data=candles(80)
-        prefix=chart_values(data[:40],40)
-        full=chart_values(data,80)
-        self.assertEqual(prefix,full[:40])
-        tail=chart_values(data,20)
-        self.assertEqual(tail,full[-20:])
-        self.assertIsNotNone(tail[0]['rsi'])
-        self.assertIsNotNone(tail[0]['signal'])
-        invalid=candles(2);invalid[0]['highPrice']=1
-        with self.assertRaises(ValueError):chart_values(invalid,2)
+    def test_chart_averages_signals_and_no_lookahead(self):
+        points=[dict(close=100+i,volume=10+i) for i in range(125)]
+        prefix=[p.copy() for p in points[:60]]
+        chart_indicators(points);chart_indicators(prefix)
+        self.assertEqual(prefix,points[:60])
+        self.assertEqual(points[-1]['ma120'],164.5)
+        self.assertEqual(points[19]['volume_ma20'],19.5)
+        self.assertIsNone(points[26]['rsi_signal'])
+        self.assertEqual(points[27]['rsi_signal'],100)
+        self.assertIsNone(points[32]['signal'])
+        self.assertAlmostEqual(points[33]['macd'],7)
+        self.assertAlmostEqual(points[33]['signal'],7)
+        self.assertAlmostEqual(points[33]['histogram'],0)

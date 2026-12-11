@@ -1,0 +1,44 @@
+const assert = require('node:assert/strict');
+const {histogramColor,extremeText,volumeLabel,dateLabel,cash}=require('../web/static/stock_chart.js');
+assert.deepEqual([[2,1],[1,2],[-2,-1],[-1,-2]].map(([v,p])=>histogramColor(v,p)),
+  ['#f04452','#f9a7ad','#3182f6','#9cc5fb']);
+assert.equal(extremeText(128.33,127.53,Date.UTC(2026,11,12,1,35)/1000),'$128.33 (-0.6%, 12.12 01:35)');
+assert.equal(extremeText(100,105,'2026-12-11'),'$100.00 (+5.0%, 2026-12-11)');
+
+assert.deepEqual([0,9999,10000,99999000,99999999,100000000,200000000,11388680000].map(volumeLabel),
+  ['0','9999','1.0만','9999.9만','1.0억','1.0억','2.0억','113.9억']);
+assert.equal(dateLabel({year:2026,month:2,day:3},'1w'),'2026-02-03');
+assert.equal(dateLabel('2026-12-01','1M'),'2026-12');
+assert.equal(extremeText(.5678,.5678,'2026-01-02','1y'),'$0.5678 (0.0%, 2026)');
+assert.equal(cash(1.1234,.99),'$1.1234');
+assert.equal(cash(.99,1),'$0.99');
+
+// Switch intervals during an unresolved fetch. The scheduler must finish that request
+// before starting the new interval, and must never draw the obsolete response.
+const vm=require('node:vm'),fs=require('node:fs');
+const elements=new Map(),periods=['1d','1w','1M'].map(period=>({dataset:{period},setAttribute(){}}));
+const get=id=>{
+  if(!elements.has(id))elements.set(id,{textContent:'',classList:{toggle(){}},replaceChildren(){},contains(){return false;}});
+  return elements.get(id);
+};
+let timer=0, pending=0, peak=0;
+const timers=new Map(), requests=[];
+const document={getElementById:get,querySelectorAll:s=>s==='[data-period]'?periods:[],addEventListener(){},hidden:false};
+const chart=()=>({addSeries:()=>({createPriceLine(){}}),panes:()=>[],subscribeCrosshairMove(){},remove(){},
+  timeScale:()=>({subscribeVisibleLogicalRangeChange(){}})});
+const ctx={document,window:{}, LightweightCharts:{createChart:chart,CrosshairMode:{Normal:0},LineStyle:{Dashed:2}},
+  ResizeObserver:class{observe(){}},clearTimeout:id=>timers.delete(id),setTimeout:f=>{timers.set(++timer,f);return timer;},
+  fetch:url=>{pending++;peak=Math.max(peak,pending);return new Promise(resolve=>requests.push({url,finish:()=>{
+    pending--;resolve({ok:true,json:async()=>({points:[],more:false})});
+  }}));}};
+vm.runInNewContext(fs.readFileSync(require.resolve('../web/static/stock_chart.js'),'utf8'),ctx);
+const tick=()=>{const current=[...timers.values()];timers.clear();for(const f of current)f();};
+(async()=>{
+  ctx.window.openStockChart('A');periods[1].onclick();periods[2].onclick();tick();
+  assert.equal(requests.length,1);requests[0].finish();await new Promise(r=>setImmediate(r));tick();
+  assert.equal(peak,1);assert.equal(requests.length,2);assert.match(requests[1].url,/interval=1M/);
+  assert.equal(get('fullscreen-chart').hidden,true);
+  assert.equal(get('stock-price').textContent,'');assert.doesNotMatch(get('chart-message').textContent,/다시 시도/);
+  requests[1].finish();await new Promise(r=>setImmediate(r));
+  assert.equal(get('stock-price-time').textContent,'현재가를 가져오지 못했습니다');
+})().catch(e=>{console.error(e);process.exitCode=1;});

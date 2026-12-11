@@ -4,7 +4,6 @@
   const element = (tag, className, content) => { const node = document.createElement(tag); if (className) node.className = className; if (content !== undefined) node.textContent = content; return node; };
   const missing = value => value === null || value === undefined;
   const billions = value => missing(value) ? '-' : (value / 1e9).toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: Math.abs(value) < 1e9 ? 2 : 1 });
-  const dollars = value => '$' + value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: value < 1 ? 4 : 2 });
   const times = value => missing(value) ? '-' : value.toLocaleString('ko-KR', { maximumFractionDigits: 1 }) + '배';
 
   async function get(url) {
@@ -14,17 +13,6 @@
     return data;
   }
 
-  get('/api/quotes?symbols=' + path).then(data => {
-    const quote = data.quotes[symbol];
-    if (!quote) throw new Error('현재가가 없습니다.');
-    text('stock-price', dollars(quote.price));
-    text('stock-price-time', new Date(quote.time).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 기준 (한국 시간)');
-  }).catch(error => text('stock-price-time', error.message));
-
-  window.addEventListener('stock-chart-loaded', event => {
-    const points = event.detail.points;
-    text('fact-range', dollars(Math.min(...points.map(p => p.low))) + ' ~ ' + dollars(Math.max(...points.map(p => p.high))));
-  });
   window.openStockChart(symbol);
 
   function showScores(scores) {
