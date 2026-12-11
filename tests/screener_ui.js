@@ -1,0 +1,118 @@
+// A small DOM fixture exercises screen state without servers, packages or network requests.
+const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const definitions = JSON.parse(fs.readFileSync(0, 'utf8'));
+class Node {
+  constructor(tag = 'div') { this.tagName = tag.toUpperCase(); this.children = []; this.dataset = {}; this.attributes = {}; this.listeners = {}; this.value = ''; this.hidden = false; this.text = ''; }
+  set textContent(text) { this.text = String(text); this.children = []; }
+  get textContent() { return this.text + this.children.map(node => node.textContent).join(''); }
+  get valueAsNumber() { return this.value === '' ? NaN : Number(this.value); }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.text = ''; this.children = nodes; }
+  setAttribute(key, value) { this.attributes[key] = String(value); }
+  getAttribute(key) { return this.attributes[key]; }
+  removeAttribute(key) { delete this.attributes[key]; }
+  addEventListener(key, listener) { (this.listeners[key] ??= []).push(listener); }
+  dispatch(key, extras = {}) { for (const listener of this.listeners[key] || []) listener({ target: this, preventDefault() {}, ...extras }); }
+  focus() { document.activeElement = this; }
+  querySelectorAll(selector) { return this.children.flatMap(node => [node, ...node.querySelectorAll(selector)]).filter(node => selector === '[data-column]' && node.dataset.column); }
+}
+const ids = {}, inputs = [], fields = [], tabs = [], selects = {};
+for (const id of ['screener-form', 'screener-body', 'screener-status', 'screener-progress', 'refresh-button', 'screener-headers', 'screener-active', 'screener-presets', 'screener-count', 'screener-excluded', 'screener-results', 'screener-definitions']) ids[id] = new Node();
+ids['screener-definitions'].textContent = JSON.stringify(definitions);
+for (const key of ['index', 'sector', 'industry']) selects[key] = new Node('select');
+for (const group of definitions.groups) {
+  const tab = new Node('button'); tab.dataset.group = group.key; tab.setAttribute('aria-controls', 'panel-' + group.key); tabs.push(tab); ids['panel-' + group.key] = new Node();
+  for (const key of group.fields) {
+    const field = new Node(), error = new Node('p'); field.dataset.field = key; field.querySelector = () => error; fields.push(field);
+    for (const bound of ['min', 'max']) { const input = new Node('input'); input.name = key + '_' + bound; input.dataset = { key, bound }; inputs.push(input); }
+  }
+}
+ids['screener-form'].querySelectorAll = selector => selector === 'input' ? inputs : fields;
+ids['screener-form'].querySelector = selector => selects[selector.match(/name=(\w+)/)[1]];
+const document = { activeElement: null, getElementById: id => ids[id], querySelectorAll: () => tabs, createElement: tag => new Node(tag) };
+const location = { pathname: '/screener', search: '?sector=' + encodeURIComponent('정보기술') + '&industry=Software&group=value&per_max=15&sort=roe&order=asc&rsi_min=invalid&unknown=5' };
+const timers = [], globalListeners = {};
+let phase = 0;
+const baseStock = { symbol: 'A', name: '<unsafe>', indices: ['SP500'], sector: '정보기술', industry: 'Software', technical_date: '2026-12-11' };
+for (const key of Object.keys(definitions.fields)) baseStock[key] = 1;
+Object.assign(baseStock, { per: 10, roe: .2, fcf_yield: .1, operating_margin: .2, market_cap: 2e10 });
+const otherStock = { ...baseStock, symbol: 'B', name: 'B', per: null };
+const state = () => ({ running: phase < 2, stage: phase === 0 ? 'financials' : 'prices', updated: phase ? '2026-12-12T01:00:00Z' : null, done: phase, total: 2 });
+const fetch = async url => ({ ok: true, json: async () => url.endsWith('/status') ? state() : ({ updated: state().updated, stocks: phase ? [baseStock, otherStock] : [], requested_session: '2026-12-11', without_financials: [], failed: [], price_failed: [], status: state() }) });
+const context = { document, location, URLSearchParams, fetch, console,
+  history: { replaceState(a, b, url) { location.search = url.startsWith('?') ? url : ''; } },
+  setTimeout(callback) { timers.push(callback); return timers.length; }, clearTimeout() {},
+  addEventListener(key, callback) { globalListeners[key] = callback; } };
+vm.runInNewContext(fs.readFileSync('web/static/screener.js', 'utf8'), context);
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const query = () => new URLSearchParams(location.search);
+function edit(name, value) {
+  const input = inputs.find(input => input.name === name); input.value = value; input.focus(); ids['screener-form'].dispatch('input', { target: input }); return input;
+}
+function tab(key) { return tabs.find(tab => tab.dataset.group === key); }
+function preset(index) { ids['screener-presets'].children[index].dispatch('click'); }
+(async () => {
+  await settle();
+  const input = edit('per_max', '12');
+  assert.equal(query().get('sector'), '정보기술'); assert.equal(query().get('industry'), 'Software');
+  assert.equal(query().has('rsi_min'), false); assert.equal(query().has('unknown'), false);
+  assert.ok(inputs.filter(node => node.name === 'per_max').every(node => String(node.value) === '12'));
+  phase = 1; await timers.shift()(); await settle();
+  assert.equal(selects.sector.value, '정보기술'); assert.equal(selects.industry.value, 'Software'); assert.equal(selects.industry.disabled, false);
+  assert.equal(document.activeElement, input); assert.equal(String(input.value), '12'); assert.equal(tab('value').getAttribute('aria-selected'), 'true');
+  assert.match(ids['screener-count'].textContent, /ROE 낮은 순/); assert.match(ids['screener-status'].textContent, /재무 조건은 이미/);
+  assert.match(ids['screener-status'].textContent, /2026-12-11/);
+  preset(2); assert.equal(query().get('fcf_yield_min'), '5'); assert.equal(query().get('sector'), '정보기술'); assert.equal(query().has('per_max'), false);
+  assert.equal(ids['screener-presets'].children[2].getAttribute('aria-pressed'), 'true'); preset(2); assert.equal(query().has('fcf_yield_min'), false);
+  preset(1); assert.equal(tab('basic').getAttribute('aria-selected'), 'true');
+  edit('roe_min', '30'); edit('roe_max', '10');
+  assert.ok(inputs.filter(node => node.dataset.key === 'roe').every(node => node.getAttribute('aria-invalid') === 'true'));
+  assert.equal(ids['screener-presets'].children[1].getAttribute('aria-pressed'), 'false');
+  // Clear all conditions, then sort a missing value in both directions.
+  ids['screener-active'].children.at(-1).dispatch('click'); assert.equal(selects.industry.disabled, true); assert.equal(query().has('sector'), false);
+  tab('value').dispatch('click');
+  const perHead = ids['screener-headers'].children.find(node => node.dataset.column === 'per');
+  perHead.children[0].dispatch('click'); assert.equal(perHead.getAttribute('aria-sort'), 'ascending');
+  assert.equal(ids['screener-body'].children.at(-1).children[0].textContent, 'BB');
+  perHead.children[0].dispatch('click'); assert.equal(perHead.getAttribute('aria-sort'), 'descending');
+  assert.equal(ids['screener-body'].children.at(-1).children[0].textContent, 'BB');
+  assert.equal(ids['screener-body'].children[0].children[0].textContent, '<unsafe>A');
+  tab('value').dispatch('keydown', { key: 'End' }); assert.equal(document.activeElement, tab('technical')); assert.equal(tab('technical').tabIndex, 0);
+  assert.ok(tabs.filter(node => node !== tab('technical')).every(node => node.tabIndex === -1));
+  tab('technical').dispatch('keydown', { key: 'Home' }); assert.equal(document.activeElement, tab('basic'));
+  // Invalid min/max excludes that field from filtering, while keeping its error visible.
+  edit('roe_min', '30'); edit('roe_max', '10'); assert.match(ids['screener-count'].textContent, /2개 중 2개/);
+  phase = 2; await timers.shift()(); await settle(); assert.equal(query().get('roe_min'), '30');
+  const clear = () => { if (ids['screener-active'].children.length) ids['screener-active'].children.at(-1).dispatch('click'); };
+  const cell = key => {
+    const index = ids['screener-headers'].children.findIndex(node => node.dataset.column === key);
+    return ids['screener-body'].children.find(row => row.children[0].textContent.endsWith('A')).children[index].textContent;
+  };
+  clear(); edit('market_cap_min', '10');
+  assert.equal(ids['screener-active'].children[0].textContent, '시가총액 100억 달러 이상 지우기');
+  edit('market_cap_min', '2.5'); assert.match(ids['screener-active'].children[0].textContent, /시가총액 25억 달러 이상/);
+  clear(); edit('average_volume_min', '100'); assert.match(ids['screener-active'].children[0].textContent, /100만 주 이상/);
+  // Chip order follows first appearance in groups, even with sorted JSON keys.
+  clear(); edit('roe_min', '1'); edit('price_min', '1'); edit('market_cap_min', '1'); edit('per_max', '20');
+  assert.deepEqual(ids['screener-active'].children.slice(0, 4).map(node => node.textContent.split(' ')[0]), ['주가', '시가총액', 'PER', 'ROE']);
+  clear(); Object.assign(baseStock, { price: 189.1, market_cap: 4.2e12, per: 12, return_1m: -.00001, growth: 60 });
+  tab('basic').dispatch('click'); assert.equal(cell('price'), '$189.10'); assert.equal(cell('market_cap'), '$4.20T');
+  assert.equal(cell('per'), '12.0배'); assert.equal(cell('return_1m'), '0.0%'); assert.equal(cell('growth'), '60점');
+  baseStock.return_1m = .00001; tab('basic').dispatch('click'); assert.equal(cell('return_1m'), '0.0%');
+  baseStock.return_1m = .012; baseStock.market_cap = 97.7e9; tab('basic').dispatch('click');
+  assert.equal(cell('return_1m'), '+1.2%'); assert.equal(cell('market_cap'), '$97.7B');
+  baseStock.return_1m = -.012; tab('basic').dispatch('click'); assert.equal(cell('return_1m'), '-1.2%');
+  Object.assign(baseStock, { pbr: 2.1, psr: 3, fcf_yield: .05 }); tab('value').dispatch('click');
+  assert.equal(cell('pbr'), '2.10배'); assert.equal(cell('psr'), '3.00배'); assert.equal(cell('fcf_yield'), '5.0%');
+  Object.assign(baseStock, { debt_ratio: 1.2, current_ratio: 2 }); tab('stability').dispatch('click');
+  assert.equal(cell('debt_ratio'), '1.20배'); assert.equal(cell('current_ratio'), '2.00배');
+  baseStock.relative_volume = 1.1; tab('technical').dispatch('click'); assert.equal(cell('relative_volume'), '1.10배');
+  edit('price_min', '1000000'); assert.equal(ids['screener-count'].textContent, '조건에 맞는 종목이 없습니다. 조건을 완화해 보세요.');
+  clear(); baseStock.rsi = otherStock.rsi = null; edit('rsi_max', '30');
+  assert.equal(ids['screener-count'].textContent, '조건에 맞는 종목이 없습니다. 조건을 완화해 보세요.');
+  phase = 1; ids['refresh-button'].dispatch('click'); await settle(); await settle();
+  assert.match(ids['screener-count'].textContent, /기술 지표를 아직 수집/);
+  baseStock.rsi = otherStock.rsi = 80; tab('technical').dispatch('click');
+  assert.equal(ids['screener-count'].textContent, '조건에 맞는 종목이 없습니다. 조건을 완화해 보세요.');
+  console.log('Screen state checks passed');
+})().catch(error => { console.error(error); process.exitCode = 1; });

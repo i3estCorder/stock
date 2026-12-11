@@ -1,0 +1,489 @@
+"""Annual results, valuation and explainable scores from SEC EDGAR XBRL company facts (US-GAAP, USD)."""
+import datetime as dt
+import gzip
+from html.parser import HTMLParser
+import json
+import os
+from pathlib import Path
+import re
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import toss_api as toss
+
+CACHE = Path(__file__).resolve().parents[1]/'.cache'/'sec'
+LOCK = threading.Lock()
+FACTS_URL = 'https://data.sec.gov/api/xbrl/companyfacts/CIK{:010d}.json'
+SP500_URL = 'https://en.wikipedia.org/wiki/List_of_S%26P_500_companies'
+NASDAQ100_URL = 'https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies'
+SUBMISSIONS_URL = 'https://data.sec.gov/submissions/CIK{:010d}.json'
+WIKIDATA_URL = 'https://query.wikidata.org/sparql?format=json&query='
+TICKERS_URL = 'https://www.sec.gov/files/company_tickers.json'
+YEARS = 5
+# Bump when parsing changes so cached results are rebuilt.
+VERSION = 2
+# Nasdaq 100 members whose CIK Wikidata does not link to the ISIN. Checked against SEC tickers before use.
+KNOWN_CIKS = {'ALAB': 1736297, 'ARM': 1973239, 'ASML': 937966, 'CCEP': 1650107, 'CRWV': 1769628, 'FER': 1468522, 'TRI': 1075124}
+
+# Companies use some of these tags for one part of their revenue, so the largest value of a year is the total.
+REVENUE = ['Revenues', 'RevenuesNetOfInterestExpense', 'SalesRevenueNet', 'RevenueFromContractWithCustomerExcludingAssessedTax']
+REVENUE_WITH_TAX = 'RevenueFromContractWithCustomerIncludingAssessedTax'
+CONTRACT_ONLY = ('RevenueFromContractWithCustomerExcludingAssessedTax', REVENUE_WITH_TAX)
+# Income that contract revenue leaves out: interest, rent and insurance premiums.
+OUTSIDE_CONTRACTS = ['InterestAndDividendIncomeOperating', 'OperatingLeaseLeaseIncome', 'PremiumsEarnedNet']
+
+# First concept with a value for a period wins.
+FLOWS = {
+    'operating_income': ['OperatingIncomeLoss'],
+    'net_income': ['NetIncomeLoss', 'ProfitLoss'],
+    'operating_cash': ['NetCashProvidedByUsedInOperatingActivities',
+                       'NetCashProvidedByUsedInOperatingActivitiesContinuingOperations'],
+    'capex': ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets'],
+}
+BALANCES = {
+    'equity': ['StockholdersEquity', 'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'],
+    'assets': ['Assets'],
+    'liabilities': ['Liabilities'],
+    'current_assets': ['AssetsCurrent'],
+    'current_liabilities': ['LiabilitiesCurrent'],
+}
+ANNUAL_FORMS = ('10-K', '10-K/A', '10-KT', '20-F', '20-F/A', '40-F', '40-F/A')
+REPORT_FORMS = ANNUAL_FORMS+('10-Q', '10-Q/A', '6-K')
+
+
+class Unavailable(ValueError):
+    """Financials cannot be shown for this stock; the message is safe for the page."""
+
+
+def day(value):
+    return dt.date.fromisoformat(value)
+
+
+# ---------- download ----------
+
+def sec_contact():
+    return os.environ.get('SEC_CONTACT', '').strip() or toss.read_env(toss.ENV_PATH).get('SEC_CONTACT', '').strip()
+
+
+def download(url, agent):
+    req = urllib.request.Request(url, headers={'User-Agent': agent, 'Accept-Encoding': 'gzip'})
+    with urllib.request.urlopen(req, timeout=30) as response:
+        raw = response.read()
+    return gzip.decompress(raw) if raw.startswith(b'\x1f\x8b') else raw
+
+
+def write_cache(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix('.tmp')
+    temp.write_text(json.dumps(value, ensure_ascii=False))
+    temp.replace(path)
+
+
+def read_cache(path, days):
+    """Return cached data no older than `days`, otherwise None."""
+    try:
+        value = json.loads(path.read_text())
+        if (dt.date.today()-day(value['saved'])).days < days:
+            return value['data']
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+class Tables(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.tables=[]; self.depth=0; self.rows=[]; self.row=None; self.cell=None
+    def handle_starttag(self, tag, attrs):
+        if tag=='table':
+            self.depth+=1
+            if self.depth==1:self.rows=[]
+        if self.depth!=1:return
+        if tag=='tr':self.row=[]
+        if tag in ('th','td'):self.cell=[]
+    def handle_data(self,data):
+        if self.depth==1 and self.cell is not None:self.cell.append(data)
+    def handle_endtag(self,tag):
+        if self.depth==1:
+            if tag in ('th','td') and self.cell is not None:
+                if self.row is not None:self.row.append(' '.join(''.join(self.cell).split()))
+                self.cell=None
+            if tag=='tr' and self.row is not None:
+                self.rows.append(self.row);self.row=None
+            if tag=='table':self.tables.append(self.rows)
+        if tag=='table':self.depth-=1
+
+
+def parse_index_ciks(html):
+    parser = Tables()
+    parser.feed(html)
+    for rows in parser.tables:
+        header = [cell.lower() for cell in rows[0]] if rows else []
+        if 'symbol' not in header or 'cik' not in header:
+            continue
+        symbol, cik = header.index('symbol'), header.index('cik')
+        return {key(re.sub(r'\[.*?\]', '', row[symbol]).strip()): int(row[cik])
+                for row in rows[1:] if len(row) > max(symbol, cik) and row[cik].isdigit()}
+    raise ValueError('CIK column not found; source page format may have changed')
+
+
+def key(symbol):
+    return symbol.upper().replace('.', '-')
+
+
+def ticker_list(name, fetch, minimum=400):
+    """Ticker -> CIK mapping, cached for a week."""
+    path = CACHE/name
+    found = read_cache(path, 7)
+    if found is None:
+        found = fetch()
+        if len(found) < minimum:
+            raise ValueError('Unexpected ticker list size')
+        write_cache(path, dict(saved=dt.date.today().isoformat(), data=found))
+    return found
+
+
+def sp500():
+    return ticker_list('tickers_sp500.json', lambda: parse_index_ciks(download(SP500_URL, 'StockAnalysis/1.0').decode()))
+
+
+def parse_isins(html):
+    parser = Tables()
+    parser.feed(html)
+    for rows in parser.tables:
+        header = [cell.lower() for cell in rows[0]] if rows else []
+        if 'ticker' not in header or 'isin' not in header:
+            continue
+        symbol, isin = header.index('ticker'), header.index('isin')
+        return {key(re.sub(r'\[.*?\]', '', row[symbol]).strip()): row[isin]
+                for row in rows[1:] if len(row) > max(symbol, isin) and row[symbol]}
+    raise ValueError('ISIN column not found; source page format may have changed')
+
+
+def nasdaq100():
+    """Ticker -> ISIN for the Nasdaq 100."""
+    return ticker_list('tickers_nasdaq100.json', lambda: parse_isins(download(NASDAQ100_URL, 'StockAnalysis/1.0').decode()), 90)
+
+
+SECTORS = {
+    'Information Technology': '정보기술', 'Communication Services': '커뮤니케이션 서비스',
+    'Consumer Discretionary': '임의소비재', 'Consumer Staples': '필수소비재', 'Health Care': '헬스케어',
+    'Financials': '금융', 'Industrials': '산업재', 'Energy': '에너지', 'Materials': '소재',
+    'Utilities': '유틸리티', 'Real Estate': '부동산',
+}
+ICB_SECTORS = {
+    'Technology': 'Information Technology', 'Telecommunications': 'Communication Services',
+    'Consumer Discretionary': 'Consumer Discretionary', 'Consumer Staples': 'Consumer Staples',
+    'Health Care': 'Health Care', 'Financials': 'Financials', 'Industrials': 'Industrials',
+    'Energy': 'Energy', 'Basic Materials': 'Materials', 'Utilities': 'Utilities', 'Real Estate': 'Real Estate',
+}
+
+
+def parse_classifications(html, nasdaq=False):
+    parser = Tables()
+    parser.feed(html)
+    clean = lambda cell: re.sub(r'\[.*?\]', '', cell).strip()
+    required = ('ticker', 'icb industry', 'icb subsector') if nasdaq else ('symbol', 'gics sector', 'gics sub-industry')
+    for rows in parser.tables:
+        header = [clean(cell).lower() for cell in rows[0]] if rows else []
+        if not all(name in header for name in required):
+            continue
+        symbol, sector, industry = [header.index(name) for name in required]
+        result = {}
+        for row in rows[1:]:
+            if len(row) <= max(symbol, sector, industry) or not clean(row[symbol]):
+                continue
+            name = clean(row[sector])
+            if nasdaq:
+                name = ICB_SECTORS.get(name)
+            result[key(clean(row[symbol]))] = dict(sector=SECTORS.get(name), industry=clean(row[industry]) or None)
+        if result:
+            return result
+    raise ValueError('Sector columns not found')
+
+
+def classifications():
+    """Ticker keys to Korean sectors and English industries; unavailable sources are optional."""
+    path = CACHE/'classifications.json'
+    cached = read_cache(path, 7)
+    if cached is not None:
+        return cached
+    try:
+        sp = parse_classifications(download(SP500_URL, 'StockAnalysis/1.0').decode())
+        nasdaq = parse_classifications(download(NASDAQ100_URL, 'StockAnalysis/1.0').decode(), True)
+        result = dict(nasdaq, **sp)
+        write_cache(path, dict(saved=dt.date.today().isoformat(), data=result))
+        return result
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def wikidata_ciks(isin):
+    if not re.fullmatch(r'[A-Z0-9]{12}', isin):
+        return []
+    query = f'SELECT ?cik WHERE {{ ?company wdt:P946 "{isin}"; wdt:P5531 ?cik. }}'
+    result = json.loads(download(WIKIDATA_URL+urllib.parse.quote(query), 'StockAnalysis/1.0'))
+    return [int(item['cik']['value']) for item in result['results']['bindings']]
+
+
+def nasdaq_cik(symbol):
+    """CIK of a Nasdaq 100 member, accepted only when SEC lists the same ticker for it."""
+    isin = nasdaq100().get(key(symbol))
+    if isin is None:
+        return None
+    path = CACHE/'nasdaq_ciks.json'
+    found = read_cache(path, 90) or {}
+    if key(symbol) not in found:
+        options = [KNOWN_CIKS[key(symbol)]] if key(symbol) in KNOWN_CIKS else wikidata_ciks(isin)
+        for cik in options:
+            tickers = json.loads(download(SUBMISSIONS_URL.format(cik), 'StockAnalysis/1.0'))['tickers']
+            if key(symbol) in map(key, tickers):
+                write_cache(path, dict(saved=dt.date.today().isoformat(), data={**found, key(symbol): cik}))
+                return cik
+    return found.get(key(symbol))
+
+
+def find_cik(symbol):
+    """SEC's full list needs a declared contact; without one the S&P 500 and Nasdaq 100 are supported."""
+    cik = sp500().get(key(symbol))
+    if cik is not None:
+        return cik
+    contact = sec_contact()
+    if not contact:
+        return nasdaq_cik(symbol)
+    def fetch():
+        listed = json.loads(download(TICKERS_URL, 'StockAnalysis/1.0 '+contact))
+        return {key(item['ticker']): int(item['cik_str']) for item in listed.values()}
+    return ticker_list('tickers_all.json', fetch).get(key(symbol))
+
+
+def load(symbol, days=1):
+    """Parsed financials for one ticker, reusing a cached copy younger than `days`."""
+    with LOCK:
+        path = CACHE/f'facts-v{VERSION}'/(key(symbol)+'.json')
+        cached = read_cache(path, days)
+        if cached is not None:
+            return cached
+        try:
+            cik = find_cik(symbol)
+            if cik is None:
+                if sec_contact():
+                    raise Unavailable('SEC 목록에서 이 종목을 찾지 못했습니다. 가격 차트만 볼 수 있습니다.')
+                raise Unavailable('현재 재무 정보는 S&P 500과 나스닥 100 종목만 지원합니다. 다른 미국 종목까지 보려면 .env에 SEC_CONTACT를 설정하세요.')
+            agent = ' '.join(['StockAnalysis/1.0', sec_contact()]).strip()
+            result = summarize(json.loads(download(FACTS_URL.format(cik), agent)))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                raise Unavailable('SEC에 등록된 재무 데이터가 없습니다.') from None
+            raise
+        result['source_url'] = f'https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={cik:010d}&type=10-K'
+        write_cache(path, dict(saved=dt.date.today().isoformat(), data=result))
+        return result
+
+
+# ---------- parsing ----------
+
+def records(gaap, concept, unit='USD'):
+    """Latest filed value for each (start, end); restatements replace earlier filings."""
+    latest = {}
+    for item in gaap.get(concept, {}).get('units', {}).get(unit, []):
+        if item.get('form') not in REPORT_FORMS:
+            continue
+        period = (item.get('start'), item['end'])
+        if period not in latest or item['filed'] >= latest[period]['filed']:
+            latest[period] = item
+    return list(latest.values())
+
+
+def length(item):
+    return (day(item['end'])-day(item['start'])).days+1
+
+
+def annual(items):
+    return {item['end']: item for item in items if item.get('start') and 350 <= length(item) <= 380}
+
+
+def near(first, second, tolerance=7):
+    return abs((first-second).days) <= tolerance
+
+
+def trailing(items):
+    """Last fiscal year + current year to date - same part of the previous year."""
+    years = annual(items)
+    if not years:
+        return None
+    last = years[max(years)]
+    end = day(last['end'])
+    current = [i for i in items if i.get('start') and near(day(i['start']), end+dt.timedelta(days=1))
+               and day(i['end']) > end and length(i) < 350]
+    if not current:
+        return dict(value=last['val'], end=last['end'])
+    current = max(current, key=lambda i: i['end'])
+    previous = next((i for i in items if i.get('start') and near(day(i['start']), day(last['start']))
+                     and abs(length(i)-length(current)) <= 10), None)
+    if previous is None:
+        return None
+    return dict(value=last['val']+current['val']-previous['val'], end=current['end'])
+
+
+def revenue_by_year(gaap):
+    """Total revenue per fiscal year end, with a flag when the year before was reported on another basis."""
+    sources = {concept: records(gaap, concept) for concept in REVENUE+[REVENUE_WITH_TAX]}
+    others = [annual(records(gaap, concept)) for concept in OUTSIDE_CONTRACTS]
+    yearly = {concept: annual(items) for concept, items in sources.items()}
+    result, restated = {}, {}
+    for end in sorted({end for values in yearly.values() for end in values}):
+        options = [concept for concept in REVENUE if end in yearly[concept]] or [REVENUE_WITH_TAX]
+        concept = max(options, key=lambda name: yearly[name][end]['val'])
+        item = yearly[concept][end]
+        # Contract revenue of a bank, landlord or insurer is only part of the total.
+        partial = concept in CONTRACT_ONLY and any(end in values and values[end]['val'] > .2*item['val'] for values in others)
+        filings = sorted((i for i in gaap[concept]['units']['USD'] if i.get('start') == item['start'] and i['end'] == end
+                          and i.get('form') in REPORT_FORMS), key=lambda i: i['filed'])
+        first = filings[0]['val']
+        parts = [i for i in sources[concept] if i.get('start') == item['start'] and i['end'] < end]
+        # A year cannot be smaller than its own first months: skip such tagging errors and use the filing before.
+        # Parts filed before a restated year still describe the former scope, so they prove nothing.
+        value = next((i['val'] for i in reversed(filings) if not any(
+            part['val'] > 1.02*i['val'] and (part['filed'] >= i['filed'] or i['val'] == first) for part in parts)), None)
+        restated[end] = value is not None and first > 0 and abs(value/first-1) > .1
+        result[end] = dict(value=None if partial else value, comparable=True)
+    ends = sorted(result)
+    for before, end in zip(ends, ends[1:]):
+        # A spin-off rewrites recent years only, leaving older ones on the former scope.
+        result[end]['comparable'] = not (restated[end] and not restated[before])
+    return result
+
+
+def foreign_currency(gaap):
+    """True when the latest annual profit is reported in another currency; USD figures are then mere translations."""
+    latest = {}
+    for concept in FLOWS['net_income']:
+        for unit in gaap.get(concept, {}).get('units', {}):
+            latest[unit] = max([latest.get(unit, '')]+list(annual(records(gaap, concept, unit))))
+    return any(end and end >= latest.get('USD', '') for unit, end in latest.items() if unit != 'USD')
+
+
+def summarize(data):
+    gaap = data.get('facts', {}).get('us-gaap', {})
+    if foreign_currency(gaap):
+        raise Unavailable('달러가 아닌 통화로 공시하는 기업이라 재무 정보를 표시하지 않습니다.')
+    revenue = revenue_by_year(gaap)
+    flows = {name: [records(gaap, concept) for concept in concepts] for name, concepts in FLOWS.items()}
+    ends = sorted({end for items in flows['net_income'] for end in annual(items)})[-YEARS:]
+    if not ends and any(flows['net_income']):
+        raise Unavailable('현재 SEC 등록 법인의 연간 보고서가 아직 없습니다. 신규 상장이나 지주회사 전환 직후에 나타날 수 있습니다.')
+    if not ends:
+        raise Unavailable('미국 회계기준 연간 재무제표가 없어 재무 정보를 표시하지 않습니다. 해외 기업의 ADR이면 나타날 수 있습니다.')
+    balances = {name: [{i['end']: i['val'] for i in records(gaap, concept) if not i.get('start')} for concept in concepts]
+                for name, concepts in BALANCES.items()}
+    years = []
+    for end in ends:
+        row = dict(end=end, revenue=revenue.get(end, {}).get('value'), revenue_comparable=revenue.get(end, {}).get('comparable', True))
+        for name, sources in flows.items():
+            row[name] = next((annual(items)[end]['val'] for items in sources if end in annual(items)), None)
+        for name, sources in balances.items():
+            row[name] = next((values[end] for values in sources if end in values), None)
+        if row['liabilities'] is None and None not in (row['assets'], row['equity']):
+            row['liabilities'] = row['assets']-row['equity']
+        row['free_cash'] = row['operating_cash']-row['capex'] if None not in (row['operating_cash'], row['capex']) else None
+        years.append(row)
+    ttm = next((value for value in map(trailing, flows['net_income']) if value and value['end'] >= ends[-1]), None)
+    equity = next((dict(value=values[max(values)], end=max(values)) for values in balances['equity'] if values), None)
+    shares = [i for i in records(gaap, 'WeightedAverageNumberOfDilutedSharesOutstanding', 'shares') if i.get('start')]
+    shares = max(shares, key=lambda i: (i['end'], -length(i)))['val'] if shares else None
+    return dict(company=data.get('entityName', ''), years=years, net_income_ttm=ttm, latest_equity=equity,
+                diluted_shares=shares, scores=score(years))
+
+
+# ---------- scores ----------
+
+def scale(value, low, high):
+    """Linear 0..100 between two reference values; `low` may be the larger one."""
+    return round(max(0, min(1, (value-low)/(high-low)))*100)
+
+
+def ratio(top, bottom):
+    return top/bottom if top is not None and bottom is not None and bottom > 0 else None
+
+
+def growth_rate(years, name, span):
+    if len(years) <= span:
+        return None
+    if name == 'revenue' and not all(year.get('revenue_comparable', True) for year in years[-span:]):
+        return None
+    first, last = years[-1-span][name], years[-1][name]
+    if first is None or last is None or first <= 0 or last <= 0:
+        return None
+    return (last/first)**(1/span)-1
+
+
+def score(years):
+    last = years[-1]
+    percent = lambda value: f'{value*100:.1f}%'
+    times = lambda value: f'{value:.2f}배'
+    debt = ratio(last['liabilities'], last['equity'])
+    impaired = last['equity'] is not None and last['equity'] <= 0
+    cash = [y['free_cash'] for y in years if y['free_cash'] is not None]
+    financial = last['current_assets'] is None or last['current_liabilities'] is None
+    stability = [] if financial else [
+        ('부채비율 (부채 / 자본)', debt, 3, .5, times, '3배 이상 0점, 0.5배 이하 100점'),
+        ('유동비율', ratio(last['current_assets'], last['current_liabilities']), .5, 2, times, '0.5배 이하 0점, 2배 이상 100점'),
+        (f'잉여현금흐름 흑자 비율 ({len(cash)}년)', sum(v > 0 for v in cash)/len(cash) if len(cash) >= 3 else None, 0, 1, percent, '흑자를 낸 해의 비율'),
+    ]
+    groups = [
+        ('growth', '성장성', [
+            ('매출 3년 연평균 성장률', growth_rate(years, 'revenue', 3), -.05, .20, percent, '-5% 이하 0점, 20% 이상 100점'),
+            ('매출 전년 대비', growth_rate(years, 'revenue', 1), -.05, .20, percent, '-5% 이하 0점, 20% 이상 100점'),
+            ('순이익 3년 연평균 성장률', growth_rate(years, 'net_income', 3), -.10, .25, percent, '-10% 이하 0점, 25% 이상 100점'),
+        ]),
+        ('profitability', '수익성', [
+            ('영업이익률', ratio(last['operating_income'], last['revenue']), 0, .30, percent, '0% 이하 0점, 30% 이상 100점'),
+            ('순이익률', ratio(last['net_income'], last['revenue']), 0, .20, percent, '0% 이하 0점, 20% 이상 100점'),
+            ('자기자본이익률 (ROE)', ratio(last['net_income'], last['equity']), 0, .25, percent, '0% 이하 0점, 25% 이상 100점'),
+        ]),
+        ('stability', '재무 안정성', stability),
+    ]
+    result = []
+    for name, label, rules in groups:
+        items: list[dict] = [dict(label=title, value=form(value), score=scale(value, low, high), rule=rule)
+                 for title, value, low, high, form, rule in rules if value is not None]
+        if name == 'stability' and impaired and not financial:
+            items.insert(0, dict(label='부채비율 (부채 / 자본)', value='자본 마이너스', score=0, rule='자본이 0 이하이면 0점'))
+        missing = [rule[0] for rule in rules if rule[1] is None and not (impaired and rule[0].startswith('부채비율'))]
+        note = None
+        if len(items) < 2:
+            note = ('유동자산 또는 유동부채를 공시하지 않아 계산하지 않습니다. 은행, 보험 등 금융사에 흔합니다.'
+                    if name == 'stability' and financial else '계산할 수 있는 항목이 2개 미만입니다.')
+        elif missing:
+            note = '제외한 항목: '+', '.join(missing)
+        result.append(dict(name=name, label=label, items=items, note=note,
+                           score=round(sum(i['score'] for i in items)/len(items)) if len(items) >= 2 else None))
+    return result
+
+
+# ---------- valuation ----------
+
+def valuation(summary, price, listed_shares, currency='USD', ordinary=True):
+    """Market cap, PER and PBR. Returns a reason instead of numbers when share counts disagree."""
+    empty = dict(market_cap=None, per=None, pbr=None, note=None)
+    if currency != 'USD' or not ordinary:
+        return dict(empty, note='ADR은 주식 교환 비율이 달라 시가총액과 배수를 계산하지 않습니다.')
+    diluted = summary['diluted_shares']
+    if not price or not diluted or not listed_shares:
+        return dict(empty, note='주식 수 정보가 부족해 배수를 계산하지 않습니다.')
+    # A few filers report share counts in thousands or millions without scaling them.
+    diluted = next((diluted*unit for unit in (1, 1_000, 1_000_000) if .8 <= listed_shares/(diluted*unit) <= 1.25), diluted)
+    share_ratio = listed_shares/diluted
+    note = None
+    if .8 <= share_ratio <= 1.25:
+        shares = listed_shares
+    elif .25 <= share_ratio < .8:
+        shares = diluted
+        note = '여러 종류의 주식을 발행한 것으로 보여, SEC 공시의 전체 희석 주식 수로 계산했습니다.'
+    else:
+        return dict(empty, note='토스와 SEC의 주식 수 차이가 커서 배수를 계산하지 않습니다. 최근 주식 분할이나 복수 주식이 원인일 수 있습니다.')
+    cap = price*shares
+    income, equity = summary['net_income_ttm'], summary['latest_equity']
+    return dict(market_cap=cap, per=cap/income['value'] if income and income['value'] > 0 else None,
+                pbr=cap/equity['value'] if equity and equity['value'] > 0 else None, note=note)

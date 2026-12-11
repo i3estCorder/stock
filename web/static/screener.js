@@ -1,0 +1,232 @@
+(() => {
+  const { groups, fields } = JSON.parse(document.getElementById('screener-definitions').textContent);
+  const fieldOrder = [...new Set(groups.flatMap(group => group.fields))];
+  const technicalFields = new Set(groups.find(group => group.key === 'technical').fields);
+  const form = document.getElementById('screener-form'), body = document.getElementById('screener-body');
+  const status = document.getElementById('screener-status'), bar = document.getElementById('screener-progress');
+  const refresh = document.getElementById('refresh-button'), headers = document.getElementById('screener-headers');
+  const tabs = [...document.querySelectorAll('[role=tab]')], inputs = [...form.querySelectorAll('input')];
+  const active = document.getElementById('screener-active'), presetArea = document.getElementById('screener-presets');
+  const selects = Object.fromEntries(['index', 'sector', 'industry'].map(key => [key, form.querySelector(`select[name=${key}]`)]));
+  const factors = { usd_billion: 1e9, percent: .01, volume: 10000 };
+  const units = { usd: '달러', usd_billion: '10억 달러', times: '배', percent: '%', points: '점', rsi: '', volume: '만 주' };
+  const ascending = new Set(['per', 'pbr', 'psr', 'debt_ratio', 'rsi', 'volatility']);
+  const presets = [
+    { label: '저평가 우량주', values: { per_max: 15, pbr_max: 3, roe_min: 15, debt_ratio_max: 1.5 } },
+    { label: '고성장주', values: { revenue_growth_min: 15, revenue_growth_1y_min: 15, net_income_growth_min: 15 } },
+    { label: '현금 창출력', values: { fcf_yield_min: 5, operating_margin_min: 15 } },
+    { label: '과매도', values: { rsi_max: 30, market_cap_min: 10 } },
+    { label: '52주 고점 근접', values: { high52_gap_min: -5, sma200_gap_min: 0 } },
+  ];
+  let stocks = [], updated = null, requestedSession = null, group = 'basic', sort = 'market_cap', descending = true;
+  let values = {}, selection = { index: '', sector: '', industry: '' }, loaded = false, timer, collectingPrices = false;
+  const missing = value => value === null || value === undefined || !Number.isFinite(value);
+  const number = (value, digits = 1) => value.toLocaleString('ko-KR', { maximumFractionDigits: digits });
+  const fixed = (value, digits) => {
+    const rounded = Number(value.toFixed(digits));
+    return (rounded === 0 ? 0 : rounded).toLocaleString('ko-KR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  };
+  const element = (tag, text, className) => {
+    const node = document.createElement(tag); if (text !== undefined) node.textContent = text;
+    if (className) node.className = className; return node;
+  };
+  function format(key, value) {
+    if (missing(value)) return '-';
+    const unit = fields[key].unit, signed = key.startsWith('return_') || key.endsWith('_gap');
+    if (unit === 'usd') return '$' + fixed(value, 2);
+    if (unit === 'usd_billion') return value >= 1e12 ? '$' + fixed(value / 1e12, 2) + 'T' : '$' + fixed(value / 1e9, 1) + 'B';
+    const digits = unit === 'points' ? 0 : ['pbr', 'psr', 'debt_ratio', 'current_ratio', 'relative_volume'].includes(key) ? 2 : 1;
+    const entered = value / (factors[unit] || 1), rounded = Number(entered.toFixed(digits));
+    const prefix = signed && rounded > 0 ? '+' : '';
+    return prefix + fixed(entered, digits) + units[unit];
+  }
+  function invalid(key) {
+    return values[key + '_min'] !== undefined && values[key + '_max'] !== undefined && values[key + '_min'] > values[key + '_max'];
+  }
+  function bounds(key) { return ['min', 'max'].filter(bound => values[key + '_' + bound] !== undefined); }
+  function samePreset(preset) {
+    return Object.keys(values).length === Object.keys(preset.values).length && Object.entries(preset.values).every(([key, value]) => values[key] === value);
+  }
+  function syncInputs(except = null) {
+    for (const input of inputs) {
+      if (input !== except) input.value = values[input.name] ?? '';
+      input.setAttribute('aria-invalid', String(invalid(input.dataset.key)));
+    }
+    for (const field of form.querySelectorAll('[data-field]')) field.querySelector('.range-error').hidden = !invalid(field.dataset.field);
+  }
+  function changeGroup(key, focus = false) {
+    group = key;
+    for (const tab of tabs) {
+      const selected = tab.dataset.group === key;
+      tab.setAttribute('aria-selected', String(selected)); tab.tabIndex = selected ? 0 : -1;
+      document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
+      if (selected && focus) tab.focus();
+    }
+    const stock = element('th', '종목'), sector = element('th', '섹터'); stock.scope = sector.scope = 'col'; headers.replaceChildren(stock, sector);
+    for (const key of groups.find(item => item.key === group).fields) {
+      const head = element('th', undefined, 'number'), button = element('button', fields[key].label, 'sort-button');
+      head.scope = 'col'; head.dataset.column = key; button.type = 'button';
+      button.addEventListener('click', () => { descending = sort === key ? !descending : !ascending.has(key); sort = key; remember(); show(); });
+      head.append(button); headers.append(head);
+    }
+  }
+  function restore() {
+    const query = new URLSearchParams(location.search); values = {};
+    for (const key of fieldOrder) for (const bound of ['min', 'max']) {
+      const name = key + '_' + bound, raw = query.get(name);
+      if (raw !== null && raw.trim() && Number.isFinite(Number(raw))) values[name] = Number(raw);
+    }
+    selection = { index: ['SP500', 'NASDAQ100'].includes(query.get('index')) ? query.get('index') : '', sector: query.get('sector') || '', industry: query.get('industry') || '' };
+    sort = Object.hasOwn(fields, query.get('sort')) ? query.get('sort') : 'market_cap'; descending = query.get('order') !== 'asc';
+    syncInputs(); changeGroup(groups.some(item => item.key === query.get('group')) ? query.get('group') : 'basic'); updateSelects(); show();
+  }
+  function remember() {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(selection)) if (value) query.set(key, value);
+    if (group !== 'basic') query.set('group', group);
+    if (sort !== 'market_cap' || !descending) { query.set('sort', sort); query.set('order', descending ? 'desc' : 'asc'); }
+    for (const [key, value] of Object.entries(values)) query.set(key, value);
+    history.replaceState(null, '', query.size ? '?' + query : location.pathname);
+  }
+  function options(select, choices, value) {
+    const option = element('option', '전체'); option.value = '';
+    select.replaceChildren(option, ...choices.map(text => { const node = element('option', text); node.value = text; return node; })); select.value = value;
+  }
+  function updateSelects() {
+    selects.index.value = selection.index;
+    if (!loaded) return;
+    const sectors = [...new Set(stocks.map(stock => stock.sector).filter(Boolean))].sort();
+    if (!sectors.includes(selection.sector)) selection.sector = '';
+    const industries = selection.sector ? [...new Set(stocks.filter(stock => stock.sector === selection.sector).map(stock => stock.industry).filter(Boolean))].sort() : [];
+    if (!industries.includes(selection.industry)) selection.industry = '';
+    options(selects.sector, sectors, selection.sector); options(selects.industry, industries, selection.industry); selects.industry.disabled = !selection.sector;
+  }
+  function showConditions() {
+    for (const tab of tabs) {
+      const item = groups.find(item => item.key === tab.dataset.group), count = item.fields.filter(key => bounds(key).length && !invalid(key)).length;
+      tab.textContent = item.label + (count ? ' ' + count : '');
+    }
+    for (const [index, button] of [...presetArea.children].entries()) button.setAttribute('aria-pressed', String(samePreset(presets[index])));
+    const chips = [];
+    const chip = (text, remove) => {
+      const button = element('button', text + ' 지우기'); button.type = 'button';
+      button.addEventListener('click', () => { remove(); syncInputs(); updateSelects(); remember(); show(); }); chips.push(button);
+    };
+    for (const [key, label] of [['index', '지수'], ['sector', '섹터'], ['industry', '세부 산업']]) {
+      if (selection[key]) chip(label + ' ' + selection[key], () => { selection[key] = ''; if (key === 'sector') selection.industry = ''; });
+    }
+    for (const key of fieldOrder) {
+      if (!bounds(key).length) continue;
+      const factor = fields[key].unit === 'usd_billion' ? 10 : 1;
+      const min = values[key + '_min'] === undefined ? undefined : values[key + '_min'] * factor;
+      const max = values[key + '_max'] === undefined ? undefined : values[key + '_max'] * factor;
+      const unit = fields[key].unit === 'usd_billion' ? '억 달러' : units[fields[key].unit];
+      const text = min !== undefined && max !== undefined ? `${number(min, 6)} ~ ${number(max, 6)}${unit}` : min !== undefined ? `${number(min, 6)}${unit} 이상` : `${number(max, 6)}${unit} 이하`;
+      chip(fields[key].label + ' ' + text + (invalid(key) ? ' (범위 오류)' : ''), () => { delete values[key + '_min']; delete values[key + '_max']; });
+    }
+    if (chips.length) {
+      const clear = element('button', '조건 지우기'); clear.type = 'button';
+      clear.addEventListener('click', () => { values = {}; selection = { index: '', sector: '', industry: '' }; syncInputs(); updateSelects(); remember(); show(); }); chips.push(clear);
+    }
+    active.replaceChildren(...chips); active.hidden = !chips.length;
+  }
+  function show() {
+    showConditions();
+    const keys = groups.find(item => item.key === group).fields, rules = Object.keys(fields).filter(key => bounds(key).length && !invalid(key));
+    const pool = stocks.filter(stock => !selection.index || stock.indices.includes(selection.index));
+    const found = pool.filter(stock => (!selection.sector || stock.sector === selection.sector) && (!selection.industry || stock.industry === selection.industry) && rules.every(key => {
+      if (missing(stock[key])) return false;
+      const factor = factors[fields[key].unit] || 1, min = values[key + '_min'], max = values[key + '_max'];
+      return (min === undefined || stock[key] >= min * factor) && (max === undefined || stock[key] <= max * factor);
+    }));
+    found.sort((a, b) => Number(missing(a[sort])) - Number(missing(b[sort])) || (missing(a[sort]) ? 0 : descending ? b[sort] - a[sort] : a[sort] - b[sort]) || a.symbol.localeCompare(b.symbol));
+    body.replaceChildren(...found.map(stock => {
+      const row = element('tr'), head = element('th'), link = element('a', undefined, 'match-select');
+      head.scope = 'row'; link.href = '/stocks/' + encodeURIComponent(stock.symbol); link.append(element('strong', stock.name), element('span', stock.symbol)); head.append(link);
+      row.append(head, element('td', stock.sector || '-')); for (const key of keys) row.append(element('td', format(key, stock[key]), 'number')); return row;
+    }));
+    for (const head of headers.querySelectorAll('[data-column]')) head.setAttribute('aria-sort', head.dataset.column !== sort ? 'none' : descending ? 'descending' : 'ascending');
+    const extra = keys.includes(sort) ? '' : `, ${fields[sort].label} ${descending ? '높은' : '낮은'} 순`;
+    const technicalRules = rules.filter(key => technicalFields.has(key));
+    const waiting = collectingPrices && technicalRules.length && pool.length &&
+      pool.filter(stock => technicalRules.some(key => missing(stock[key]))).length > pool.length / 2;
+    document.getElementById('screener-count').textContent = found.length ? `${pool.length}개 중 ${found.length}개${extra}` :
+      waiting ? '기술 지표를 아직 수집하고 있습니다. 수집이 끝나면 조건에 맞는 종목을 확인할 수 있습니다.' : '조건에 맞는 종목이 없습니다. 조건을 완화해 보세요.';
+  }
+  function report(state) {
+    const wasCollecting = collectingPrices;
+    collectingPrices = state.running && state.stage === 'prices';
+    if (wasCollecting !== collectingPrices) show();
+    refresh.disabled = state.running; bar.hidden = !state.running;
+    if (state.running && state.total) { bar.max = state.total; bar.value = state.done; } else bar.removeAttribute('value');
+    const lines = [];
+    if (updated) lines.push(new Date(updated).toLocaleString('ko-KR') + ' 수집 결과입니다.');
+    if (state.running) {
+      lines.push(`${state.stage === 'prices' ? '기술 지표' : '재무와 현재가'} 수집 중 (${state.done} / ${state.total})`);
+      lines.push(state.stage === 'prices' ? '재무 조건은 이미 사용할 수 있으며 기술 지표를 채우고 있습니다.' : '첫 수집은 재무 수집 후 일봉 수집까지 약 20분 이상 걸릴 수 있습니다.');
+    }
+    const dates = [...new Set(stocks.map(stock => stock.technical_date).filter(Boolean))].sort();
+    if (dates.length) lines.push(`기술 지표 기준일: ${dates[0]}${dates.length > 1 ? ' ~ ' + dates.at(-1) : ''}.`);
+    else if (requestedSession) lines.push(`기술 지표 요청 기준일: ${requestedSession}.`);
+    if (state.error) lines.push(state.error); status.textContent = lines.join(' ');
+  }
+  async function request(url, options) {
+    const response = await fetch(url, { cache: 'no-store', ...options }), data = await response.json();
+    if (!response.ok) throw new Error(data.detail || '데이터를 가져오지 못했습니다.'); return data;
+  }
+  async function load() {
+    clearTimeout(timer);
+    try {
+      const data = await request('/api/screener');
+      if (data.updated !== updated) {
+        stocks = data.stocks; updated = data.updated; requestedSession = data.requested_session;
+        // Pending URL selections survive until real snapshot options are available.
+        loaded = updated !== null; updateSelects();
+        const notes = [];
+        if (data.without_financials.length) notes.push(`재무 자료가 없어 뺀 종목: ${data.without_financials.join(', ')}.`);
+        if (data.failed.length) notes.push(`재무 또는 현재가 수집 실패: ${data.failed.join(', ')}.`);
+        if (data.price_failed?.length) notes.push(`일봉 수집 실패: ${data.price_failed.join(', ')}.`);
+        document.getElementById('screener-excluded').textContent = notes.join(' '); document.getElementById('screener-results').hidden = false; show();
+      }
+      report(data.status); if (data.status.running) poll();
+    } catch (error) { status.textContent = error.message; refresh.disabled = false; }
+  }
+  function poll() {
+    timer = setTimeout(async () => {
+      try {
+        const state = await request('/api/screener/status');
+        if (state.updated !== updated || !state.running) await load(); else { report(state); poll(); }
+      } catch { poll(); }
+    }, 1500);
+  }
+  for (const preset of presets) {
+    const button = element('button', preset.label); button.type = 'button'; button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', () => {
+      const pressed = samePreset(preset); values = pressed ? {} : { ...preset.values }; syncInputs();
+      if (!pressed) { const first = Object.keys(preset.values)[0].replace(/_(min|max)$/, ''); changeGroup(groups.find(item => item.fields.includes(first)).key); }
+      remember(); show();
+    }); presetArea.append(button);
+  }
+  form.addEventListener('submit', event => event.preventDefault());
+  form.addEventListener('input', event => {
+    const input = event.target; if (input.tagName !== 'INPUT') return;
+    if (input.value !== '' && Number.isFinite(input.valueAsNumber)) values[input.name] = input.valueAsNumber; else delete values[input.name];
+    syncInputs(input); remember(); show();
+  });
+  for (const [key, select] of Object.entries(selects)) select.addEventListener('change', () => {
+    selection[key] = select.value; if (key === 'sector') selection.industry = ''; updateSelects(); remember(); show();
+  });
+  for (const [index, tab] of tabs.entries()) {
+    tab.addEventListener('click', () => { changeGroup(tab.dataset.group); remember(); show(); });
+    tab.addEventListener('keydown', event => {
+      const positions = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
+      if (Object.hasOwn(positions, event.key)) { event.preventDefault(); changeGroup(tabs[positions[event.key]].dataset.group, true); remember(); show(); }
+    });
+  }
+  refresh.addEventListener('click', async () => {
+    refresh.disabled = true;
+    try { await request('/api/screener/refresh', { method: 'POST' }); await load(); }
+    catch (error) { status.textContent = error.message; refresh.disabled = false; }
+  });
+  addEventListener('popstate', restore); restore(); load();
+})();

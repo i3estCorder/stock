@@ -1,0 +1,323 @@
+"""S&P 500 and Nasdaq 100 screening table, collected in the background and kept as one snapshot file."""
+import datetime as dt
+import json
+import math
+import threading
+import time
+import urllib.error
+from urllib.parse import urlencode
+import fundamentals
+import stock_search
+import toss_api as toss
+from indicators import technical_values, TECHNICAL_FIELDS
+
+VERSION = 3
+TECHNICAL_VERSION = 1
+SNAPSHOT = fundamentals.CACHE.parent/'screener-v3.json'
+TECHNICAL_CACHE = fundamentals.CACHE.parent/'technicals'
+FIELDS = {key: dict(key=key, label=label, unit=unit, hint=hint) for key, label, unit, hint in (
+    ('price', '주가', 'usd', '수집한 현재가'),
+    ('market_cap', '시가총액', 'usd_billion', '주가와 전체 주식 수'),
+    ('per', 'PER', 'times', '최근 네 분기 순이익 기준'),
+    ('pbr', 'PBR', 'times', '최근 자기자본 기준'),
+    ('psr', 'PSR', 'times', '최근 회계연도 매출 기준'),
+    ('fcf_yield', '잉여현금흐름 수익률', 'percent', '최근 회계연도 잉여현금흐름 / 시가총액'),
+    ('revenue_growth', '매출 성장률(3년)', 'percent', '3년 연평균 성장률'),
+    ('revenue_growth_1y', '매출 전년 대비', 'percent', '최근 회계연도 전년 대비'),
+    ('net_income_growth', '순이익 성장률(3년)', 'percent', '3년 연평균 성장률'),
+    ('operating_margin', '영업이익률', 'percent', '영업이익 / 매출'),
+    ('net_margin', '순이익률', 'percent', '순이익 / 매출'),
+    ('roe', 'ROE', 'percent', '순이익 / 자본'), ('roa', 'ROA', 'percent', '순이익 / 자산'),
+    ('debt_ratio', '부채비율', 'times', '부채 / 자본'), ('current_ratio', '유동비율', 'times', '유동자산 / 유동부채'),
+    ('growth', '성장성 점수', 'points', '고정 기준의 요약 점수'),
+    ('profitability', '수익성 점수', 'points', '고정 기준의 요약 점수'),
+    ('stability', '재무 안정성 점수', 'points', '고정 기준의 요약 점수'),
+    ('rsi', 'RSI(14)', 'rsi', 'Wilder 방식의 14일 RSI'),
+    ('sma20_gap', '20일선 대비', 'percent', '종가 / 20일 평균 - 1'),
+    ('sma50_gap', '50일선 대비', 'percent', '종가 / 50일 평균 - 1'),
+    ('sma200_gap', '200일선 대비', 'percent', '종가 / 200일 평균 - 1'),
+    ('high52_gap', '52주 고점 대비', 'percent', '종가 / 252일 최고가 - 1'),
+    ('low52_gap', '52주 저점 대비', 'percent', '종가 / 252일 최저가 - 1'),
+    ('return_1w', '1주 수익률', 'percent', '5거래일 전 종가 대비'),
+    ('return_1m', '1개월 수익률', 'percent', '21거래일 전 종가 대비'),
+    ('return_3m', '3개월 수익률', 'percent', '63거래일 전 종가 대비'),
+    ('return_6m', '6개월 수익률', 'percent', '126거래일 전 종가 대비'),
+    ('return_1y', '1년 수익률', 'percent', '252거래일 전 종가 대비'),
+    ('volatility', '변동성', 'percent', '20일 로그 수익률 표본 표준편차의 연율화'),
+    ('average_volume', '평균 거래량(20일)', 'volume', '최근 20거래일 평균'),
+    ('relative_volume', '상대 거래량', 'times', '최근 거래량 / 직전 20거래일 평균'),
+)}
+GROUPS = [dict(key=key, label=label, fields=names.split()) for key, label, names in (
+    ('basic', '기본', 'price market_cap per revenue_growth operating_margin return_1m growth profitability stability'),
+    ('value', '가치', 'market_cap per pbr psr fcf_yield'),
+    ('profitability', '수익성', 'operating_margin net_margin roe roa profitability'),
+    ('growth', '성장', 'revenue_growth revenue_growth_1y net_income_growth growth'),
+    ('stability', '안정성', 'debt_ratio current_ratio stability'),
+    ('technical', '기술적 지표', ' '.join(TECHNICAL_FIELDS)),
+)]
+MAX_AGE = dt.timedelta(hours=24)
+RETRY_AFTER = dt.timedelta(minutes=10)
+FACTS_DAYS = 7
+BATCH = 200
+SEC_PAUSE = .15
+FAILURE_LIMIT = 10
+LOCK = threading.Lock()
+STATE = dict(running=False, done=0, total=0, error=None, finished=None, stage=None, updated=None)
+SNAPSHOT_STAMP = None
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def read():
+    global SNAPSHOT_STAMP
+    try:
+        value = json.loads(SNAPSHOT.read_text())
+        dt.datetime.fromisoformat(value['updated'])
+        if value['version'] != VERSION or not isinstance(value['stocks'], list):
+            return None
+        with LOCK:
+            STATE['updated'] = value['updated']
+            SNAPSHOT_STAMP = (SNAPSHOT, SNAPSHOT.stat().st_mtime_ns)
+        return value
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def status():
+    # Only read a snapshot once after process startup or an external replacement.
+    try:
+        stamp = (SNAPSHOT, SNAPSHOT.stat().st_mtime_ns)
+    except OSError:
+        stamp = None
+    if stamp is not None and stamp != SNAPSHOT_STAMP:
+        read()
+    with LOCK:
+        return {name: STATE[name] for name in ('running', 'done', 'total', 'error', 'stage', 'updated')}
+
+
+def batches(path, symbols, access):
+    found = {}
+    for start in range(0, len(symbols), BATCH):
+        query = urlencode(dict(symbols=','.join(symbols[start:start+BATCH])))
+        for item in toss.request(f'/api/v1/{path}?{query}', token=access)['result']:
+            found[item['symbol']] = item
+        time.sleep(.3)
+    return found
+
+
+def row(stock, indices, summary, quote, info, sector=None):
+    """One table line; None means the figure is missing or cannot be calculated."""
+    price, shares = finite(quote.get('lastPrice')), finite(info.get('sharesOutstanding'))
+    summary = dict(summary)
+    summary['diluted_shares'] = finite(summary.get('diluted_shares'))
+    for name in ('net_income_ttm', 'latest_equity'):
+        item = summary.get(name)
+        summary[name] = dict(item, value=finite(item.get('value'))) if item and finite(item.get('value')) is not None else None
+    years = [dict(year, **{name: finite(year.get(name)) for name in ('revenue', 'net_income')}) for year in summary['years']]
+    value = fundamentals.valuation(summary, price, shares,
+                                   quote['currency'], info['securityType'] == 'STOCK')
+    last = summary['years'][-1]
+    scores = {item['name']: item['score'] for item in summary['scores']}
+    ratio = lambda top, bottom: fundamentals.ratio(finite(top), finite(bottom))
+    result = dict(symbol=stock['symbol'], name=stock['name'], indices=indices, price=price,
+                market_cap=value['market_cap'], per=value['per'], pbr=value['pbr'],
+                psr=ratio(value['market_cap'], last.get('revenue')),
+                fcf_yield=ratio(last.get('free_cash'), value['market_cap']),
+                revenue_growth=fundamentals.growth_rate(years, 'revenue', 3),
+                revenue_growth_1y=fundamentals.growth_rate(years, 'revenue', 1),
+                net_income_growth=fundamentals.growth_rate(years, 'net_income', 3),
+                operating_margin=ratio(last.get('operating_income'), last.get('revenue')),
+                net_margin=ratio(last.get('net_income'), last.get('revenue')),
+                roe=ratio(last.get('net_income'), last.get('equity')),
+                roa=ratio(last.get('net_income'), last.get('assets')),
+                debt_ratio=ratio(last.get('liabilities'), last.get('equity')),
+                current_ratio=ratio(last.get('current_assets'), last.get('current_liabilities')),
+                growth=scores.get('growth'), profitability=scores.get('profitability'), stability=scores.get('stability'))
+    if sector in (None, '금융') and any(last.get(name) is None for name in ('current_assets', 'current_liabilities')):
+        result['fcf_yield'] = None
+    return {name: finite(value) if name in FIELDS else value for name, value in result.items()}
+
+
+def finite(value):
+    try:
+        number = float(value)
+        return number if math.isfinite(number) else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def collect(progress):
+    with LOCK:
+        STATE['stage'] = 'financials'
+    listed = {fundamentals.key(item['symbol']): item for item in stock_search.catalog()}
+    members = {}
+    for index, symbols in (('SP500', fundamentals.sp500()), ('NASDAQ100', fundamentals.nasdaq100())):
+        for symbol in symbols:
+            members.setdefault(symbol, []).append(index)
+    stocks = [listed[symbol] for symbol in members if symbol in listed]
+    sectors = fundamentals.classifications()
+    progress(0, len(stocks))
+    summaries, without_financials, failed, streak = {}, [], [], 0
+    for index, stock in enumerate(stocks, 1):
+        started = time.monotonic()
+        try:
+            summaries[stock['symbol']] = fundamentals.load(stock['symbol'], FACTS_DAYS)
+            streak = 0
+        except fundamentals.Unavailable:
+            without_financials.append(stock['symbol'])
+            streak = 0
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 429):
+                raise ValueError('SEC가 요청을 제한했습니다. 10분 뒤 다시 시도해 주세요.') from None
+            failed.append(stock['symbol'])
+            streak += 1
+            if streak >= FAILURE_LIMIT:
+                raise ValueError('SEC 재무 데이터를 계속 가져오지 못했습니다. 네트워크를 확인해 주세요.') from None
+        # Cached files return at once; only real downloads need spacing.
+        if time.monotonic()-started > .05:
+            time.sleep(SEC_PAUSE)
+        progress(index, len(stocks))
+    access = toss.token()
+    symbols = list(summaries)
+    quotes, infos = batches('prices', symbols, access), batches('stocks', symbols, access)
+    rows = []
+    for stock in stocks:
+        symbol = stock['symbol']
+        if symbol not in summaries:
+            continue
+        try:
+            sector = sectors.get(fundamentals.key(symbol), {}).get('sector')
+            item = row(stock, members[fundamentals.key(symbol)], summaries[symbol], quotes[symbol], infos[symbol], sector)
+            item.update(sectors.get(fundamentals.key(symbol), dict(sector=None, industry=None)))
+            rows.append(item)
+        except (ValueError, KeyError, TypeError):
+            failed.append(symbol)
+    if not rows:
+        raise ValueError('수집한 종목이 없습니다. 잠시 후 다시 시도해 주세요.')
+    return dict(version=VERSION, updated=now().isoformat(), complete=False, stocks=rows,
+                without_financials=without_financials, failed=failed, price_failed=[])
+
+
+def technical_path(symbol):
+    return TECHNICAL_CACHE/(fundamentals.key(symbol)+'.json')
+
+
+def cached_technicals(symbol, session, exact=False):
+    try:
+        cached = json.loads(technical_path(symbol).read_text())
+        data = cached['metrics']
+        date = dt.date.fromisoformat(data['technical_date'])
+        age = (session-date).days
+        if cached['version'] != TECHNICAL_VERSION or age < 0 or (not exact and age > 7):
+            return None
+        if exact and cached['session'] != session.isoformat():
+            return None
+        return {name: finite(data.get(name)) for name in TECHNICAL_FIELDS} | dict(technical_date=date.isoformat())
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def save(result):
+    global SNAPSHOT_STAMP
+    result['updated'] = now().isoformat()
+    SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
+    temp = SNAPSHOT.with_suffix('.tmp')
+    temp.write_text(json.dumps(result, ensure_ascii=False, allow_nan=False))
+    temp.replace(SNAPSHOT)
+    with LOCK:
+        STATE['updated'] = result['updated']
+        SNAPSHOT_STAMP = (SNAPSHOT, SNAPSHOT.stat().st_mtime_ns)
+
+
+def prices(result, session):
+    with LOCK:
+        STATE['stage'] = 'prices'
+    rows = result['stocks']
+    progress(0, len(rows))
+    previous, streak = None, 0
+    def pace():
+        nonlocal previous
+        if previous is not None:
+            time.sleep(max(0, 1.05-(time.monotonic()-previous)))
+        previous = time.monotonic()
+    for index, item in enumerate(rows, 1):
+        symbol = item['symbol']
+        metrics = cached_technicals(symbol, session, exact=True)
+        if metrics is None:
+            try:
+                candles, _ = toss.fetch(symbol, 253, session, toss.token(), allow_partial=True,
+                                        page_pause=0, before_request=pace)
+                metrics = technical_values(candles)
+                fundamentals.write_cache(technical_path(symbol), dict(version=TECHNICAL_VERSION,
+                                          session=session.isoformat(), metrics=metrics))
+                streak = 0
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                result['price_failed'].append(symbol)
+                code = exc.status if isinstance(exc, toss.TossHTTPError) else getattr(exc, 'code', None)
+                if code in (401, 403):
+                    raise ValueError('토스 API 인증 또는 접근 권한 오류로 기술 지표 수집을 중단했습니다.') from None
+                streak += 1
+                if streak >= FAILURE_LIMIT:
+                    raise ValueError('일봉을 10개 종목 연속 가져오지 못해 기술 지표 수집을 중단했습니다.') from None
+                metrics = cached_technicals(symbol, session)
+        else:
+            streak = 0
+        item.update(metrics or dict.fromkeys((*TECHNICAL_FIELDS, 'technical_date')))
+        progress(index, len(rows))
+    result['complete'] = True
+    save(result)
+
+
+def progress(done, total):
+    with LOCK:
+        STATE.update(done=done, total=total)
+
+
+def work():
+    error = None
+    try:
+        result = collect(progress)
+        session = toss.last_session()
+        result['requested_session'] = session.isoformat()
+        for item in result['stocks']:
+            item.update(cached_technicals(item['symbol'], session, exact=True) or cached_technicals(item['symbol'], session)
+                        or dict.fromkeys((*TECHNICAL_FIELDS, 'technical_date')))
+        save(result)
+        prices(result, session)
+    except toss.TossHTTPError:
+        error = '토스 API에서 시세를 가져오지 못했습니다. .env 설정과 허용 IP를 확인해 주세요.'
+    except ValueError as exc:
+        # Only messages written for the page are in Korean; hide library errors.
+        error = str(exc) if any('가' <= char <= '힣' for char in str(exc)) else '데이터를 갱신하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+    except Exception:
+        error = '데이터를 갱신하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+    finally:
+        with LOCK:
+            STATE.update(running=False, error=error, finished=now(), stage=None)
+
+
+def refresh():
+    """Start one background refresh; False when one is already running."""
+    with LOCK:
+        if STATE['running']:
+            return False
+        STATE.update(running=True, done=0, total=0, error=None, stage='financials')
+    try:
+        threading.Thread(target=work, name='screener', daemon=True).start()
+    except BaseException:
+        with LOCK:
+            STATE.update(running=False, stage=None)
+        raise
+    return True
+
+
+def refresh_if_old(snapshot):
+    """Refresh a missing or day-old snapshot, but do not hammer the APIs after a failure."""
+    if snapshot and snapshot.get('complete', True) and now()-dt.datetime.fromisoformat(snapshot['updated']) < MAX_AGE:
+        return
+    with LOCK:
+        failed_recently = STATE['error'] and STATE['finished'] and now()-STATE['finished'] < RETRY_AFTER
+    if not failed_recently:
+        refresh()

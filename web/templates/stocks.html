@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}종목 분석{% endblock %}
+{% block stocks_active %}aria-current="page"{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>어떤 종목이 궁금한가요?</h1><p>가격 흐름, 5년 실적, 요약 점수를 한 화면에서 확인합니다.</p></div></div>
+<div class="stock-finder">
+<label class="field-label" for="finder-query">미국 주식, ADR 검색</label>
+<div class="stock-search"><input type="search" id="finder-query" placeholder="종목명 또는 티커 (예: 애플, AAPL)" autocomplete="off"><ul id="finder-options" class="finder-options" hidden></ul></div>
+<p id="finder-status" class="field-hint" role="status"></p>
+</div>
+<section aria-labelledby="watchlist-title"><h2 id="watchlist-title">관심종목</h2>
+{% if error %}<div class="notice">{{ error }}</div>{% endif %}
+<p id="watchlist-empty" class="watchlist-empty" {% if stocks %}hidden{% endif %}>저장한 종목이 없습니다. 종목을 검색해 연 다음 "관심종목에 추가"를 누르세요.</p>
+<p id="watchlist-status" class="field-hint" role="status"></p>
+<div class="table-scroll" id="watchlist-table" {% if not stocks %}hidden{% endif %}><table class="matches-table watchlist"><thead><tr><th scope="col">종목</th><th scope="col">시장</th><th scope="col" class="number">현재가</th><th scope="col"><span class="sr-only">관리</span></th></tr></thead><tbody>
+{% for stock in stocks %}<tr data-symbol="{{ stock.symbol }}"><th scope="row"><a class="match-select" href="/stocks/{{ stock.symbol|urlencode }}"><strong>{{ stock.name }}</strong><span>{{ stock.symbol }}</span></a></th><td>{{ stock.market }}</td><td class="number" data-price>-</td><td class="number"><button type="button" class="secondary" data-remove aria-label="{{ stock.name }} 관심종목에서 제거">제거</button></td></tr>
+{% endfor %}</tbody></table></div></section>
+{% endblock %}
+{% block scripts %}<script src="/static/stocks.js"></script>{% endblock %}

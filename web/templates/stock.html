@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{% if stock %}{{ stock.name }} ({{ stock.symbol }}){% else %}종목 분석{% endif %}{% endblock %}
+{% block stocks_active %}aria-current="page"{% endblock %}
+{% block content %}
+<a class="back-link" href="/stocks">종목 검색으로</a>
+{% if not stock %}
+<h1>종목을 열지 못했습니다.</h1><div class="error stock-error" role="alert">{{ error }}</div>
+{% else %}
+<div class="stock-page" id="stock-page" data-symbol="{{ stock.symbol }}" data-watched="{{ 'true' if watched else 'false' }}">
+<div class="page-heading stock-heading"><div><h1>{{ stock.name }} <span class="title-sub">{{ stock.symbol }}, {{ stock.market }}</span></h1><p class="stock-price"><strong id="stock-price">-</strong> <span id="stock-price-time" role="status">현재가를 가져오는 중</span></p></div><button type="button" class="secondary" id="watch-button">{{ '관심종목에서 제거' if watched else '관심종목에 추가' }}</button></div>
+<p id="watch-status" class="field-hint" role="status" hidden></p>
+<dl class="stock-facts" aria-label="주요 지표"><div><dt>시가총액</dt><dd id="fact-cap">-</dd></div><div><dt>PER <small>최근 4개 분기 순이익</small></dt><dd id="fact-per">-</dd></div><div><dt>PBR <small>최근 분기 자본</small></dt><dd id="fact-pbr">-</dd></div><div><dt>1년 가격 범위 <small>일봉 저가, 고가</small></dt><dd id="fact-range">-</dd></div></dl>
+<p class="muted" id="valuation-note" hidden></p>
+
+<section class="stock-section" aria-labelledby="score-title"><h2 id="score-title">요약 점수</h2><p>최근 회계연도 공시를 고정된 기준으로 환산한 점수입니다. 업종 차이와 주가 수준은 반영하지 않습니다.</p><p id="fundamentals-status" class="section-status" role="status">SEC 공시를 불러오는 중입니다.</p><div id="scores" class="scores"></div></section>
+
+<section class="stock-section" aria-labelledby="results-title" id="results-section" hidden><h2 id="results-title">연간 실적</h2><p id="results-period"></p><div id="results-charts" class="results-charts"></div><div class="table-scroll"><table class="matches-table results-table"><caption class="sr-only">회계연도별 실적</caption><thead id="results-head"></thead><tbody id="results-body"></tbody></table></div><p class="muted results-source">단위 10억 달러. "-"는 공시에서 해당 항목을 찾지 못한 해입니다. <a class="text-link" id="sec-link" target="_blank" rel="noopener">SEC 연간 보고서 보기</a></p></section>
+
+<section class="stock-section" aria-labelledby="stock-chart-title" id="inline-stock-chart"><h2 id="stock-chart-title">가격 차트</h2><p id="stock-chart-period"></p><div class="chart-panel"><p id="stock-chart-status" role="status">가격 데이터를 준비하고 있습니다.</p><div id="stock-chart-body" hidden><div class="detail-controls" role="group" aria-label="상세 차트 표시 범위"><button type="button" data-detail-range="all" aria-pressed="true">전체 기간</button><button type="button" data-detail-range="120" aria-pressed="false">최근 120봉</button><button type="button" data-detail-range="60" aria-pressed="false">최근 60봉</button></div><p class="detail-date" id="detail-date"></p><dl id="detail-values" class="detail-values"></dl><section class="detail-panel"><h3>가격 <span>상승 빨강, 하락 파랑</span></h3><canvas id="detail-price" aria-label="선택 종목의 캔들 차트"></canvas></section><section class="detail-panel"><h3>거래량 <strong id="detail-volume-value"></strong></h3><canvas id="detail-volume" aria-label="선택 종목의 거래량"></canvas></section><section class="detail-panel"><h3>RSI <span>14, Wilder</span><strong id="detail-rsi-value"></strong></h3><canvas id="detail-rsi" aria-label="선택 종목의 RSI 14"></canvas></section><section class="detail-panel"><h3>MACD <span>12, 26, 9, MACD 주황 / 시그널 회청색</span><strong id="detail-macd-value"></strong></h3><canvas id="detail-macd" aria-label="선택 종목의 MACD와 시그널, 히스토그램"></canvas></section><p class="detail-note">마우스를 움직이면 같은 날짜의 가격, 거래량, 지표를 함께 확인합니다. 초기 계산에 필요한 데이터가 부족한 구간은 지표를 표시하지 않습니다.</p></div></div></section>
+<p class="muted">가격은 토스증권 API의 수정주가, 재무는 SEC EDGAR 공시입니다. 점수와 지표는 참고 정보이며 투자 권유가 아닙니다.</p>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if stock %}<script src="/static/stock_chart.js"></script><script src="/static/stock.js"></script>{% endif %}{% endblock %}
