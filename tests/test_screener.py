@@ -84,8 +84,8 @@ class ScreenerTests(unittest.TestCase):
 
     def test_refresh_only_when_old_and_not_after_recent_failure(self):
         with patch.object(m,'refresh') as refresh:
-            m.refresh_if_old(dict(updated=m.now().isoformat()));refresh.assert_not_called()
-            m.refresh_if_old(dict(updated=(m.now()-dt.timedelta(hours=25)).isoformat()));m.refresh_if_old(None)
+            m.refresh_if_old(dict(complete=True,requested_session=m.toss.last_session().isoformat()));refresh.assert_not_called()
+            m.refresh_if_old(dict(complete=True,requested_session='2026-01-02'));m.refresh_if_old(None)
             self.assertEqual(refresh.call_count,2)
             m.STATE.update(error='실패',finished=m.now());m.refresh_if_old(None)
             self.assertEqual(refresh.call_count,2)

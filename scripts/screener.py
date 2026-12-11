@@ -1,5 +1,6 @@
 """S&P 500 and Nasdaq 100 screening table, collected in the background and kept as one snapshot file."""
 import datetime as dt
+import fcntl
 import json
 import math
 import threading
@@ -64,7 +65,6 @@ GROUPS = [dict(key=key, label=label, fields=names.split()) for key, label, names
     ('stability', '안정성', 'debt_ratio current_ratio stability'),
     ('technical', '기술적 지표', ' '.join(TECHNICAL_FIELDS)),
 )]
-MAX_AGE = dt.timedelta(hours=24)
 RETRY_AFTER = dt.timedelta(minutes=10)
 FACTS_DAYS = 7
 BATCH = 200
@@ -73,6 +73,7 @@ FAILURE_LIMIT = 10
 LOCK = threading.Lock()
 STATE = dict(running=False, done=0, total=0, error=None, finished=None, stage=None, updated=None)
 SNAPSHOT_STAMP = None
+PROGRESS_WRITTEN = 0
 
 
 def now():
@@ -103,7 +104,67 @@ def status():
     if stamp is not None and stamp != SNAPSHOT_STAMP:
         read()
     with LOCK:
-        return {name: STATE[name] for name in ('running', 'done', 'total', 'error', 'stage', 'updated')}
+        result = {name: STATE[name] for name in ('running', 'done', 'total', 'error', 'stage', 'updated')}
+        finished = STATE['finished']
+    if not result['running']:
+        if collecting_elsewhere():
+            result.update(dict(running=True, done=0, total=0, stage='financials', error=None), **read_progress())
+        elif result['error'] and finished and result['updated'] and dt.datetime.fromisoformat(result['updated']) > finished:
+            result['error'] = None
+    return result
+
+
+def lock_file():
+    """Locked for a whole collection. The system releases it when a process dies, so never delete the file."""
+    return SNAPSHOT.with_name('screener.lock')
+
+
+def acquire():
+    """The open lock file, or None when another process is collecting."""
+    SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(lock_file(), 'a')
+    # Status checks hold a shared lock for a moment, which must not stop a real start.
+    for attempt in range(5):
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return handle
+        except BlockingIOError:
+            time.sleep(.05)
+    handle.close()
+    return None
+
+
+def collecting_elsewhere():
+    try:
+        with open(lock_file()) as handle:
+            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+
+
+def read_progress():
+    try:
+        value = json.loads(SNAPSHOT.with_name('screener-progress.json').read_text())
+        return dict(done=int(value['done']), total=int(value['total']), stage=str(value['stage']))
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def write_progress(force=False):
+    """Let other processes show how far this one is, at most once a second."""
+    global PROGRESS_WRITTEN
+    if not force and time.monotonic()-PROGRESS_WRITTEN < 1:
+        return
+    PROGRESS_WRITTEN = time.monotonic()
+    with LOCK:
+        value = {name: STATE[name] for name in ('done', 'total', 'stage')}
+    try:
+        fundamentals.write_cache(SNAPSHOT.with_name('screener-progress.json'), value)
+    except OSError:
+        pass
 
 
 def batches(path, symbols, access):
@@ -289,6 +350,7 @@ def prices(result, session):
 def progress(done, total):
     with LOCK:
         STATE.update(done=done, total=total)
+    write_progress(force=done in (0, total))
 
 
 def work():
@@ -314,24 +376,64 @@ def work():
             STATE.update(running=False, error=error, finished=now(), stage=None)
 
 
-def refresh():
-    """Start one background refresh; False when one is already running."""
+def claim():
+    """Reserve the one collection allowed on this machine; None when one is already running."""
     with LOCK:
         if STATE['running']:
-            return False
+            return None
         STATE.update(running=True, done=0, total=0, error=None, stage='financials')
+    handle = None
     try:
-        threading.Thread(target=work, name='screener', daemon=True).start()
+        handle = acquire()
+        return handle
+    finally:
+        if handle is None:
+            with LOCK:
+                STATE.update(running=False, stage=None)
+
+
+def collect_and_release(handle):
+    with handle:
+        write_progress(force=True)
+        work()
+
+
+def refresh():
+    """Start one background refresh; False when one is already running here or in another process."""
+    handle = claim()
+    if handle is None:
+        return False
+    try:
+        threading.Thread(target=collect_and_release, args=(handle,), name='screener', daemon=True).start()
     except BaseException:
+        handle.close()
         with LOCK:
             STATE.update(running=False, stage=None)
         raise
     return True
 
 
+def run():
+    """Collect in this thread; None when already running, otherwise an error message or ''."""
+    handle = claim()
+    if handle is None:
+        return None
+    collect_and_release(handle)
+    return STATE['error'] or ''
+
+
+def due(snapshot, at=None):
+    """Whether a session that closed at least an hour ago is missing from the snapshot."""
+    if not snapshot or not snapshot.get('complete'):
+        return True
+    # last_session() moves on at 16:30 New York time, half an hour after the close.
+    session = toss.last_session((at or now())-dt.timedelta(minutes=30))
+    return (snapshot.get('requested_session') or '') < session.isoformat()
+
+
 def refresh_if_old(snapshot):
-    """Refresh a missing or day-old snapshot, but do not hammer the APIs after a failure."""
-    if snapshot and snapshot.get('complete', True) and now()-dt.datetime.fromisoformat(snapshot['updated']) < MAX_AGE:
+    """Refresh when a newer session is available, but do not hammer the APIs after a failure."""
+    if not due(snapshot):
         return
     with LOCK:
         failed_recently = STATE['error'] and STATE['finished'] and now()-STATE['finished'] < RETRY_AFTER

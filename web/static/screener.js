@@ -176,7 +176,7 @@
     if (!response.ok) throw new Error(data.detail || '데이터를 가져오지 못했습니다.'); return data;
   }
   async function load() {
-    clearTimeout(timer);
+    clearTimeout(timer); timer = null;
     try {
       const data = await request('/api/screener');
       if (data.updated !== updated) {
@@ -194,12 +194,18 @@
   }
   function poll() {
     timer = setTimeout(async () => {
+      timer = null;
       try {
         const state = await request('/api/screener/status');
         if (state.updated !== updated || !state.running) await load(); else { report(state); poll(); }
       } catch { poll(); }
     }, 1500);
   }
+  // The daily collection may have finished while this tab was in the background.
+  addEventListener('focus', async () => {
+    if (timer) return;
+    try { const state = await request('/api/screener/status'); if (!timer && (state.running || state.updated !== updated)) await load(); } catch { }
+  });
   for (const preset of presets) {
     const button = element('button', preset.label); button.type = 'button'; button.setAttribute('aria-pressed', 'false');
     button.addEventListener('click', () => {
