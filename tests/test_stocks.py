@@ -64,7 +64,7 @@ class StockTests(unittest.TestCase):
         self.assertEqual(r.status_code,503);self.assertNotIn('private',r.text)
         page=self.client.get('/stocks/AAPL').text
         self.assertIn('lightweight-charts.standalone.production.js',page)
-        for text in ('전체 화면','상단 지표','하단 지표','일목균형표','볼린저 밴드','슈퍼트렌드','상세 설정하기','초기화'):self.assertIn(text,page)
+        for text in ('전체 화면','상단 지표','하단 지표','chart_registry.js','chart_settings.js','settings-options','초기화'):self.assertIn(text,page)
 
     def test_unfinished_new_york_session_is_excluded(self):
         at=lambda *v:dt.datetime(*v,tzinfo=stocks.NEW_YORK)

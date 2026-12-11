@@ -174,12 +174,12 @@ def quotes_api(symbols: str = ''):
 
 
 @router.get('/api/stocks/{symbol}/candles')
-def candles_api(symbol: str, interval: str = '1d', extend: str = '0'):
-    if interval not in candles.INTERVALS or extend not in ('0','1'):
+def candles_api(symbol: str, interval: str = '1d', extend: str = '0', adjusted: str = '1'):
+    if interval not in candles.INTERVALS or extend not in ('0','1') or adjusted not in ('0','1'):
         raise HTTPException(400, '차트 주기를 확인해 주세요.')
     stock = find(symbol)
     try:
-        result = candles.chart(stock['symbol'], interval, extend == '1')
+        result = candles.chart(stock['symbol'], interval, extend == '1', adjusted == '1')
     except (OSError, ValueError, KeyError, TypeError):
         raise HTTPException(503, '가격 데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.') from None
     return JSONResponse(dict(symbol=stock['symbol'], name=stock['name'], **result), headers=NO_STORE)

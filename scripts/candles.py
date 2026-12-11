@@ -22,8 +22,8 @@ class Entry:
         self.updated = float('-inf')
 
 
-def page(symbol, base, cursor, access):
-    params = dict(symbol=symbol, interval=base, count=200, adjusted='true')
+def page(symbol, base, cursor, access, adjusted=True):
+    params = dict(symbol=symbol, interval=base, count=200, adjusted='true' if adjusted else 'false')
     if cursor:
         params['before'] = cursor
     data = toss.request('/api/v1/candles?'+urlencode(params), token=access)['result']
@@ -31,8 +31,8 @@ def page(symbol, base, cursor, access):
     return {toss.timestamp(row['timestamp']): row for row in rows}, data.get('nextBefore') if rows else None
 
 
-def load(symbol, base, extend):
-    key = symbol, base
+def load(symbol, base, extend, adjusted=True):
+    key = (symbol, base) if adjusted else (symbol, base, 'raw')
     with LOCK:
         entry = STORE.setdefault(key, Entry())
         STORE.move_to_end(key)
@@ -49,7 +49,7 @@ def load(symbol, base, extend):
             if calls:
                 time.sleep(.15)
             calls += 1
-            rows, following = page(symbol, base, cursor, access)
+            rows, following = page(symbol, base, cursor, access) if adjusted else page(symbol, base, cursor, access, False)
             if cursor and following and toss.timestamp(following) >= toss.timestamp(cursor):
                 following = None
             return rows, following
@@ -137,9 +137,9 @@ def group(rows, interval):
     return points
 
 
-def chart(symbol, interval, extend):
+def chart(symbol, interval, extend, adjusted=True):
     base = '1m' if interval.isdigit() else '1d'
-    rows, more = load(symbol, base, extend)
+    rows, more = load(symbol, base, extend, adjusted)
     if not rows:
         raise ValueError('Empty history')
     points = group(rows, interval)

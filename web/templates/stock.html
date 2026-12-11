@@ -20,19 +20,17 @@
 <div class="market-chart" id="market-chart">
 <div class="chart-toolbar"><output id="bar-readout"></output><button type="button" id="open-settings" aria-haspopup="dialog">지표 설정</button><button type="button" id="fullscreen-chart">전체 화면</button></div>
 <div class="plot-area"><div id="market-plot" tabindex="0" aria-label="가격 차트, 좌우 방향키로 봉 이동"></div><div id="plot-labels"></div></div>
+<div class="chart-controls" id="chart-controls" role="group" aria-label="차트 이동과 확대" hidden>{% for id, label in [('move-left','이전'),('move-right','다음'),('zoom-in','확대'),('zoom-out','축소'),('move-latest','최신')] %}<button type="button" id="{{ id }}">{{ label }}</button>{% endfor %}</div>
 <div class="chart-tools"><details id="minute-menu"><summary id="minute-label">5분</summary><div>{% for n in [1,3,5,10,15,30,60] %}<button data-minute="{{n}}">{{n}}분</button>{% endfor %}</div></details>{% for k,v in [('1d','일'),('1w','주'),('1M','월'),('1y','년')] %}<button data-period="{{k}}">{{v}}</button>{% endfor %}
 <button id="chart-type">캔들</button></div>
 <p id="chart-message" role="status"></p>
 <dialog id="chart-settings" aria-labelledby="settings-title"><div class="settings-body">
 <div class="settings-head"><h3 id="settings-title">지표 설정</h3><button type="button" id="reset-settings">초기화</button><button type="button" id="close-settings">닫기</button></div>
-<div class="settings-tabs" role="tablist" aria-label="지표 위치"><button type="button" role="tab" id="tab-top" data-settings-tab="top" aria-controls="settings-top" aria-selected="true">상단 지표</button><button type="button" role="tab" id="tab-bottom" data-settings-tab="bottom" aria-controls="settings-bottom" aria-selected="false" tabindex="-1">하단 지표</button></div>
-{% for place, items in [('top', [('ma','이동평균선','지난 n개 봉의 종가 평균을 이은 선'),('ichimoku','일목균형표','최근 주가의 움직임을 나타내는 선과 구름 모양의 지표 (9, 26, 52)'),('bollinger','볼린저 밴드','주가 변동성의 추이를 보여주는 밴드 모양의 지표 (20, 2)'),('supertrend','슈퍼트렌드','실제 가격 변동폭(ATR)으로 추세의 방향을 보여주는 선 (10, 3)')]), ('bottom', [('volume','거래량','봉마다 거래된 주식 수와 20개 봉 평균'),('rsi','RSI','최근 상승과 하락의 세기를 0부터 100까지로 나타낸 지표 (14, 14)'),('macd','MACD','단기와 장기 이동평균의 차이로 추세 변화를 보는 지표 (12, 26, 9)')])] %}
-<div role="tabpanel" id="settings-{{ place }}" aria-labelledby="tab-{{ place }}"{% if place == 'bottom' %} hidden{% endif %}>{% for key, label, hint in items %}
-<label class="setting"><span><strong>{{ label }}</strong><small>{{ hint }}</small></span><input type="checkbox" role="switch" data-indicator="{{ key }}"></label>
-{% if key == 'ma' %}<details class="average-settings"><summary>상세 설정하기</summary>{% for n in range(4) %}<div class="average-line" data-average="{{ n }}"><label><input type="checkbox" data-field="on"> 선 {{ n + 1 }}</label><label>기간 <input type="number" min="1" max="500" step="1" inputmode="numeric" data-field="period"></label><label>색 <input type="color" data-field="color"></label></div>{% endfor %}<p id="average-error" role="alert"></p></details>{% endif %}{% endfor %}</div>{% endfor %}
+<div class="settings-tabs" role="tablist" aria-label="설정 종류">{% for key, label in [('top','상단 지표'),('bottom','하단 지표'),('options','설정')] %}<button type="button" role="tab" id="tab-{{ key }}" data-settings-tab="{{ key }}" aria-controls="settings-{{ key }}" aria-selected="{{ 'true' if key == 'top' else 'false' }}"{% if key != 'top' %} tabindex="-1"{% endif %}>{{ label }}</button>{% endfor %}</div>
+{% for key in ['top','bottom','options'] %}<div role="tabpanel" id="settings-{{ key }}" aria-labelledby="tab-{{ key }}"{% if key != 'top' %} hidden{% endif %}></div>{% endfor %}
 </div></dialog></div><p class="muted">초기 계산에 필요한 봉이 부족한 구간은 지표를 표시하지 않습니다. 분봉은 한국 시간 기준입니다.</p></section>
 <p class="muted">가격은 토스증권 API의 수정주가, 재무는 SEC EDGAR 공시입니다. 점수와 지표는 참고 정보이며 투자 권유가 아닙니다.</p>
 </div>
 {% endif %}
 {% endblock %}
-{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=53"></script><script src="/static/stock_chart.js?v=53"></script><script src="/static/stock.js?v=51"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=62"></script><script src="/static/chart_registry.js?v=62"></script><script src="/static/chart_settings.js?v=62"></script><script src="/static/stock_chart.js?v=62"></script><script src="/static/stock.js?v=51"></script>{% endif %}{% endblock %}

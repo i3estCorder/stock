@@ -18,7 +18,7 @@ assert.equal(cash(.99,1),'$0.99');
 const vm=require('node:vm'),fs=require('node:fs');
 const elements=new Map(),periods=['1d','1w','1M'].map(period=>({dataset:{period},setAttribute(){}}));
 const get=id=>{
-  if(!elements.has(id))elements.set(id,{textContent:'',classList:{toggle(){}},replaceChildren(){},contains(){return false;}});
+  if(!elements.has(id))elements.set(id,{textContent:'',style:{},classList:{toggle(){}},replaceChildren(){},contains(){return false;}});
   return elements.get(id);
 };
 let timer=0, pending=0, peak=0;
@@ -26,11 +26,13 @@ const timers=new Map(), requests=[];
 const document={getElementById:get,querySelectorAll:s=>s==='[data-period]'?periods:[],addEventListener(){},hidden:false};
 const chart=()=>({addSeries:()=>({createPriceLine(){}}),panes:()=>[],subscribeCrosshairMove(){},remove(){},
   timeScale:()=>({subscribeVisibleLogicalRangeChange(){}})});
-const ctx={document,window:{}, LightweightCharts:{createChart:chart,CrosshairMode:{Normal:0},LineStyle:{Dashed:2}},
+const ctx={document,window:{}, innerWidth:1000, LightweightCharts:{createChart:chart,CrosshairMode:{Normal:0},LineStyle:{Dashed:2}},
   ResizeObserver:class{observe(){}},clearTimeout:id=>timers.delete(id),setTimeout:f=>{timers.set(++timer,f);return timer;},
   fetch:url=>{pending++;peak=Math.max(peak,pending);return new Promise(resolve=>requests.push({url,finish:()=>{
     pending--;resolve({ok:true,json:async()=>({points:[],more:false})});
   }}));}};
+ctx.window.ChartIndicators=require('../web/static/chart_indicators.js');
+ctx.window.ChartRegistry=require('../web/static/chart_registry.js');
 vm.runInNewContext(fs.readFileSync(require.resolve('../web/static/stock_chart.js'),'utf8'),ctx);
 const tick=()=>{const current=[...timers.values()];timers.clear();for(const f of current)f();};
 (async()=>{

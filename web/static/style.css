@@ -168,7 +168,7 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 .chart-toolbar,.chart-tools{display:flex;align-items:center;gap:6px;font-size:13px}
 .chart-toolbar output{flex:1;overflow:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
 .plot-area{position:relative;margin-block:8px}
-#market-plot{height:640px;touch-action:pan-y}
+#market-plot{touch-action:pan-y}
 #market-plot canvas{touch-action:pan-y}
 #plot-labels{position:absolute;z-index:3;inset:0;pointer-events:none;overflow:hidden}
 .pane-caption,.extreme{position:absolute;font-size:12px;white-space:nowrap;background:#17171cda}
@@ -180,8 +180,8 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 .chart-tools details{position:relative}.chart-tools details>div{position:absolute;bottom:100%;right:0;background:#24242b;padding:10px;z-index:5;min-width:110px}
 .chart-tools details label{display:block}
 #chart-message{min-height:18px;color:#aaa;font-size:12px}
-.market-chart:fullscreen #market-plot{height:calc(100dvh - 130px)}
-@media(max-width:620px){.chart-toolbar output{white-space:normal;overflow:hidden;font-size:12px;line-height:18px;height:36px;min-width:0}.chart-toolbar{flex-wrap:wrap;justify-content:flex-end}.chart-toolbar output{flex-basis:100%}#market-plot{height:560px}.chart-tools{gap:3px}.chart-tools button{padding:6px 8px}}
+.market-chart:fullscreen{overflow-y:auto}.market-chart:fullscreen #market-plot{min-height:calc(100dvh - 130px)}
+@media(max-width:620px){.chart-toolbar output{white-space:normal;overflow:hidden;font-size:12px;line-height:18px;height:36px;min-width:0}.chart-toolbar{flex-wrap:wrap;justify-content:flex-end}.chart-toolbar output{flex-basis:100%}.chart-tools{gap:3px}.chart-tools button{padding:6px 8px}}
 #minute-menu>div{left:0;right:auto;min-width:72px}
 #minute-menu button{display:block;width:100%}
 #minute-label.selected{color:white;background:#475264}
@@ -198,9 +198,15 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 .setting input{appearance:none;flex:none;width:46px;height:28px;margin:0;padding:0;border:0;border-radius:14px;background:#4b4d55;cursor:pointer;position:relative}
 .setting input:after{content:'';position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:white;transition:transform .15s}
 .setting input:checked{background:#3182f6}.setting input:checked:after{transform:translateX(18px)}
-.market-chart .average-settings summary{background:none;padding:0 0 8px;color:#5a9cf8;font-size:14px}
 .average-line{display:flex;align-items:center;gap:14px;padding:6px 0;font-size:14px}.average-line label{display:flex;align-items:center;gap:6px}.average-line label:first-child{flex:1}
 .average-line input{margin:0}.average-line input[type=number]{width:76px;padding:6px 8px;border:1px solid #3a3a44;border-radius:5px;background:#24242b;color:#e6e6ea;font:inherit}
 .average-line input[type=color]{width:36px;height:30px;padding:2px;border:1px solid #3a3a44;border-radius:5px;background:#24242b}
-#average-error{min-height:20px;margin:4px 0;color:#f58a8f;font-size:13px}
+.setting-error{margin:4px 0;color:#f58a8f;font-size:13px}
+.market-chart .indicator-detail summary{background:none;padding:0 0 8px;color:#5a9cf8;font-size:14px}
+.indicator-params{display:flex;flex-wrap:wrap;gap:10px 16px;padding:4px 0 10px;font-size:14px}.indicator-params label{display:flex;align-items:center;gap:6px}
+.indicator-params input{width:72px;padding:6px 8px;border:1px solid #3a3a44;border-radius:5px;background:#24242b;color:#e6e6ea;font:inherit}
+.chart-controls{display:flex;justify-content:center;gap:6px;margin-bottom:8px;font-size:13px}.chart-controls[hidden]{display:none}
+.profile-bar{position:absolute;left:0;background:#8b8b9440;color:#c9c9d1;font-size:10px;line-height:1;white-space:nowrap;overflow:visible;display:flex;align-items:center;padding-left:2px}
+.day-line{position:absolute;top:0;border-left:1px dashed #8b8b94}
+.countdown{position:absolute;padding:1px 6px;border-radius:3px;background:#3a3a44;color:#e6e6ea;font-size:11px;font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:reduce){.setting input:after{transition:none}}
