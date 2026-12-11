@@ -11,14 +11,22 @@ import stock_search
 import toss_api as toss
 from indicators import technical_values, TECHNICAL_FIELDS
 
-VERSION = 3
+VERSION = 4
 TECHNICAL_VERSION = 1
-SNAPSHOT = fundamentals.CACHE.parent/'screener-v3.json'
+SNAPSHOT = fundamentals.CACHE.parent/'screener-v4.json'
 TECHNICAL_CACHE = fundamentals.CACHE.parent/'technicals'
 FIELDS = {key: dict(key=key, label=label, unit=unit, hint=hint) for key, label, unit, hint in (
     ('price', '주가', 'usd', '수집한 현재가'),
     ('market_cap', '시가총액', 'usd_billion', '주가와 전체 주식 수'),
     ('per', 'PER', 'times', '최근 네 분기 순이익 기준'),
+    ('dividend_yield', '배당수익률', 'percent', '최근 12개월 주당 배당금 / 주가'),
+    ('dps', '주당 배당금(12개월)', 'usd', '특별배당을 포함한 최근 12개월 공시 배당'),
+    ('payout_ratio', '배당성향', 'percent', '주당 배당금 / EPS'),
+    ('dividend_growth', '배당 성장률(3년)', 'percent', '주식 수 급변이 없는 회계연도 배당의 연평균 성장률'),
+    ('dividend_growth_1y', '배당 전년 대비', 'percent', '최근 회계연도 배당의 전년 대비'),
+    ('eps', 'EPS(12개월)', 'usd', '최근 12개월 검증된 주당 순이익'),
+    ('eps_growth', 'EPS 성장률(3년)', 'percent', '주식 수 급변이 없는 회계연도 EPS의 연평균 성장률'),
+    ('eps_growth_1y', 'EPS 전년 대비', 'percent', '최근 회계연도 EPS의 전년 대비'),
     ('pbr', 'PBR', 'times', '최근 자기자본 기준'),
     ('psr', 'PSR', 'times', '최근 회계연도 매출 기준'),
     ('fcf_yield', '잉여현금흐름 수익률', 'percent', '최근 회계연도 잉여현금흐름 / 시가총액'),
@@ -48,10 +56,11 @@ FIELDS = {key: dict(key=key, label=label, unit=unit, hint=hint) for key, label, 
     ('relative_volume', '상대 거래량', 'times', '최근 거래량 / 직전 20거래일 평균'),
 )}
 GROUPS = [dict(key=key, label=label, fields=names.split()) for key, label, names in (
-    ('basic', '기본', 'price market_cap per revenue_growth operating_margin return_1m growth profitability stability'),
+    ('basic', '기본', 'price market_cap per dividend_yield revenue_growth operating_margin return_1m growth profitability stability'),
     ('value', '가치', 'market_cap per pbr psr fcf_yield'),
     ('profitability', '수익성', 'operating_margin net_margin roe roa profitability'),
-    ('growth', '성장', 'revenue_growth revenue_growth_1y net_income_growth growth'),
+    ('growth', '성장', 'revenue_growth revenue_growth_1y net_income_growth growth eps eps_growth eps_growth_1y'),
+    ('dividend', '배당', 'dividend_yield dps payout_ratio dividend_growth dividend_growth_1y'),
     ('stability', '안정성', 'debt_ratio current_ratio stability'),
     ('technical', '기술적 지표', ' '.join(TECHNICAL_FIELDS)),
 )]
@@ -137,6 +146,13 @@ def row(stock, indices, summary, quote, info, sector=None):
                 growth=scores.get('growth'), profitability=scores.get('profitability'), stability=scores.get('stability'))
     if sector in (None, '금융') and any(last.get(name) is None for name in ('current_assets', 'current_liabilities')):
         result['fcf_yield'] = None
+    verified = fundamentals.per_share(summary, shares) if 'per_share_data' in summary else {}
+    result.update({name: verified.get(name) for name in ('dps', 'eps', 'payout_ratio', 'dividend_growth',
+                                                       'dividend_growth_1y', 'eps_growth', 'eps_growth_1y')})
+    result['dividend_yield'] = ratio(result['dps'], price) if quote['currency'] == 'USD' and info['securityType'] == 'STOCK' else None
+    if result['dividend_yield'] is not None and result['dividend_yield'] > .25:
+        for name in ('dividend_yield', 'dps', 'payout_ratio', 'dividend_growth', 'dividend_growth_1y'):
+            result[name] = None
     return {name: finite(value) if name in FIELDS else value for name, value in result.items()}
 
 

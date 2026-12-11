@@ -214,6 +214,10 @@ class ScreenerTests(unittest.TestCase):
 
     def test_all_groups_render_and_api_new_fields(self):
         page=self.client.get('/screener').text
+        self.assertIn('id="tab-dividend"',page)
+        self.assertIn('특별배당을 포함',page)
+        self.assertLess(page.index('id="tab-growth"'),page.index('id="tab-dividend"'))
+        self.assertLess(page.index('id="tab-dividend"'),page.index('id="tab-stability"'))
         for group in m.GROUPS:self.assertIn('id="tab-'+group['key']+'"',page)
         for key in m.FIELDS:self.assertIn('name="'+key+'_min"',page)
         m.work()

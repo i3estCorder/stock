@@ -69,9 +69,10 @@ class StockTests(unittest.TestCase):
         self.assertEqual(stocks.last_session(at(2026,12,14,9,0)),dt.date(2026,12,11))
 
     def test_fundamentals_survive_missing_quote_and_explain_unavailable(self):
-        summary=dict(years=[],scores=[])
+        summary=dict(years=[],scores=[],per_share_data={"raw":123})
         with patch.object(stocks.fundamentals,'load',return_value=summary),patch.object(stocks.toss,'request',side_effect=ValueError('down')):
             data=self.client.get('/api/stocks/AAPL/fundamentals').json()
+        self.assertNotIn('per_share_data',data)
         self.assertIn('현재가',data['valuation']['note'])
         with patch.object(stocks.fundamentals,'load',side_effect=stocks.fundamentals.Unavailable('미지원')):
             response=self.client.get('/api/stocks/AAPL/fundamentals')

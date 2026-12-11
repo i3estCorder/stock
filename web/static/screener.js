@@ -10,11 +10,12 @@
   const selects = Object.fromEntries(['index', 'sector', 'industry'].map(key => [key, form.querySelector(`select[name=${key}]`)]));
   const factors = { usd_billion: 1e9, percent: .01, volume: 10000 };
   const units = { usd: '달러', usd_billion: '10억 달러', times: '배', percent: '%', points: '점', rsi: '', volume: '만 주' };
-  const ascending = new Set(['per', 'pbr', 'psr', 'debt_ratio', 'rsi', 'volatility']);
+  const ascending = new Set(['per', 'pbr', 'psr', 'debt_ratio', 'rsi', 'volatility', 'payout_ratio']);
   const presets = [
     { label: '저평가 우량주', values: { per_max: 15, pbr_max: 3, roe_min: 15, debt_ratio_max: 1.5 } },
     { label: '고성장주', values: { revenue_growth_min: 15, revenue_growth_1y_min: 15, net_income_growth_min: 15 } },
     { label: '현금 창출력', values: { fcf_yield_min: 5, operating_margin_min: 15 } },
+    { label: '꾸준한 배당주', group: 'dividend', values: { dividend_yield_min: 2.5, payout_ratio_max: 70, dividend_growth_min: 3 } },
     { label: '과매도', values: { rsi_max: 30, market_cap_min: 10 } },
     { label: '52주 고점 근접', values: { high52_gap_min: -5, sma200_gap_min: 0 } },
   ];
@@ -35,7 +36,7 @@
     const unit = fields[key].unit, signed = key.startsWith('return_') || key.endsWith('_gap');
     if (unit === 'usd') return '$' + fixed(value, 2);
     if (unit === 'usd_billion') return value >= 1e12 ? '$' + fixed(value / 1e12, 2) + 'T' : '$' + fixed(value / 1e9, 1) + 'B';
-    const digits = unit === 'points' ? 0 : ['pbr', 'psr', 'debt_ratio', 'current_ratio', 'relative_volume'].includes(key) ? 2 : 1;
+    const digits = unit === 'points' ? 0 : ['pbr', 'psr', 'debt_ratio', 'current_ratio', 'relative_volume', 'dividend_yield'].includes(key) ? 2 : 1;
     const entered = value / (factors[unit] || 1), rounded = Number(entered.toFixed(digits));
     const prefix = signed && rounded > 0 ? '+' : '';
     return prefix + fixed(entered, digits) + units[unit];
@@ -203,7 +204,7 @@
     const button = element('button', preset.label); button.type = 'button'; button.setAttribute('aria-pressed', 'false');
     button.addEventListener('click', () => {
       const pressed = samePreset(preset); values = pressed ? {} : { ...preset.values }; syncInputs();
-      if (!pressed) { const first = Object.keys(preset.values)[0].replace(/_(min|max)$/, ''); changeGroup(groups.find(item => item.fields.includes(first)).key); }
+      if (!pressed) { const first = Object.keys(preset.values)[0].replace(/_(min|max)$/, ''); changeGroup(preset.group || groups.find(item => item.fields.includes(first)).key); }
       remember(); show();
     }); presetArea.append(button);
   }

@@ -3,6 +3,7 @@ import datetime as dt
 import gzip
 from html.parser import HTMLParser
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -22,7 +23,7 @@ WIKIDATA_URL = 'https://query.wikidata.org/sparql?format=json&query='
 TICKERS_URL = 'https://www.sec.gov/files/company_tickers.json'
 YEARS = 5
 # Bump when parsing changes so cached results are rebuilt.
-VERSION = 2
+VERSION = 4
 # Nasdaq 100 members whose CIK Wikidata does not link to the ISIN. Checked against SEC tickers before use.
 KNOWN_CIKS = {'ALAB': 1736297, 'ARM': 1973239, 'ASML': 937966, 'CCEP': 1650107, 'CRWV': 1769628, 'FER': 1468522, 'TRI': 1075124}
 
@@ -36,7 +37,7 @@ OUTSIDE_CONTRACTS = ['InterestAndDividendIncomeOperating', 'OperatingLeaseLeaseI
 # First concept with a value for a period wins.
 FLOWS = {
     'operating_income': ['OperatingIncomeLoss'],
-    'net_income': ['NetIncomeLoss', 'ProfitLoss'],
+    'net_income': ['NetIncomeLoss', 'ProfitLoss', 'NetIncomeLossAvailableToCommonStockholdersBasic'],
     'operating_cash': ['NetCashProvidedByUsedInOperatingActivities',
                        'NetCashProvidedByUsedInOperatingActivitiesContinuingOperations'],
     'capex': ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets'],
@@ -50,6 +51,12 @@ BALANCES = {
 }
 ANNUAL_FORMS = ('10-K', '10-K/A', '10-KT', '20-F', '20-F/A', '40-F', '40-F/A')
 REPORT_FORMS = ANNUAL_FORMS+('10-Q', '10-Q/A', '6-K')
+DIVIDEND_PS = ('CommonStockDividendsPerShareDeclared', 'CommonStockDividendsPerShareCashPaid')
+DIVIDEND_CASH = ('PaymentsOfDividendsCommonStock', 'PaymentsOfOrdinaryDividends', 'PaymentsOfDividends')
+PREFERRED_DIVIDENDS = ('DividendsPreferredStock', 'DividendsPreferredStockCash',
+                       'PreferredStockDividendsIncomeStatementImpact', 'PaymentsOfDividendsPreferredStockAndPreferenceStock')
+EPS_TAGS = ('EarningsPerShareDiluted', 'EarningsPerShareBasicAndDiluted')
+SHARES_TAG = 'WeightedAverageNumberOfDilutedSharesOutstanding'
 
 
 class Unavailable(ValueError):
@@ -364,6 +371,181 @@ def foreign_currency(gaap):
     return any(end and end >= latest.get('USD', '') for unit, end in latest.items() if unit != 'USD')
 
 
+def finite(value):
+    return value if isinstance(value, (int, float)) and math.isfinite(value) else None
+
+
+def normalized_shares(diluted, listed):
+    """Share-unit correction shared by valuation and per-share verification."""
+    if not diluted or diluted <= 0 or not listed or listed <= 0:
+        return diluted
+    return next((diluted*unit for unit in (1, 1_000, 1_000_000)
+                 if .8 <= listed/(diluted*unit) <= 1.25), diluted)
+
+
+def accepted_shares(diluted, listed):
+    count = normalized_shares(diluted, listed)
+    if listed is not None and (not count or not .25 <= listed/count <= 1.25):
+        return None
+    return count
+
+
+def latest_income(sources, end):
+    choices = [(annual(items)[end]['val'], value) for items in sources
+               if end in annual(items) and (value := trailing(items)) and value['end'] >= end]
+    if not choices:
+        return None
+    base = choices[0][0]
+    return max((value for annual_value, value in choices if abs(annual_value-base) <= .05*abs(base)),
+               key=lambda value: value['end'])
+
+
+def agrees(value, reference):
+    return (finite(value) is not None and finite(reference) is not None and reference != 0
+            and .7 <= value/reference <= 1.4)
+
+
+def share_jump(values):
+    return any(a is not None and b is not None and (a <= 0 or b <= 0 or not .7 <= b/a <= 1.4)
+               for a, b in zip(values, values[1:]))
+
+
+def per_share_growth(years, name, span, latest=None):
+    if len(years) <= span:
+        return None
+    window = years[-span-1:]
+    if share_jump([year.get('diluted_shares') for year in window]+([latest] if latest is not None else [])):
+        return None
+    first, last = window[0].get(name), window[-1].get(name)
+    if first is None or last is None or first <= 0 or last <= 0:
+        return None
+    return finite((last/first)**(1/span)-1)
+
+
+def per_share(summary, listed_shares=None):
+    """Verify reported EPS and dividends against cash and income on the same share basis."""
+    data = summary.get('per_share_data', {})
+    latest = finite(summary.get('diluted_shares'))
+    normalized = accepted_shares(latest, listed_shares)
+    scale = normalized/latest if latest and normalized else 1
+    shares = data.get(SHARES_TAG, [])
+    annual_shares = {end: finite(item['val']*scale) for end, item in annual(shares).items()}
+    latest = finite(normalized)
+    def period(tag, end=None):
+        items = data.get(tag, [])
+        if end is None:
+            result = trailing(items)
+        else:
+            item = annual(items).get(end)
+            result = dict(value=item['val'], end=end) if item else None
+        return result if result and finite(result['value']) is not None else None
+    def recent(item, end):
+        return item and 0 <= (day(end)-day(item['end'])).days <= 200
+    def preferred(end):
+        values = [abs(item['val']) for tag in PREFERRED_DIVIDENDS
+                  if (item := annual(data.get(tag, [])).get(end)) and finite(item['val']) is not None]
+        return max(values, default=0)
+
+    def quarter(tag, item):
+        end = day(item['end'])
+        quarters = [q for q in data.get(tag, []) if q.get('start') and 60 <= length(q) <= 110
+                    and end-dt.timedelta(days=365) < day(q['end']) <= end and finite(q['val']) is not None]
+        latest_quarter = max(quarters, key=lambda q: (q['end'], q['filed'])) if quarters else None
+        return latest_quarter['val'] if latest_quarter else None
+    def dividend(end, count, jump, fiscal_end, source=None, yearly=False):
+        if summary.get('diluted_shares') is None:
+            return None, None
+        target = end if yearly else None
+        candidates = [(tag, item) for tag in DIVIDEND_PS if (item := period(tag, target))
+                      and recent(item, end) and item['value'] > 0]
+        if yearly and source in DIVIDEND_PS and any(tag == source for tag, _ in candidates):
+            candidates = [(tag, item) for tag, item in candidates if tag == source]
+        cash_options = list(DIVIDEND_CASH)
+        if source in cash_options:
+            cash_options.remove(source); cash_options.insert(0, source)
+        cash = next(((tag, item) for tag in cash_options if (item := period(tag, target)) and recent(item, end)), None)
+        cash_ps = ratio(abs(cash[1]['value']), count) if cash else None
+        if cash_ps is not None:
+            amount = preferred(fiscal_end) if cash[0] in DIVIDEND_CASH[1:] else 0
+            total = period(cash[0], fiscal_end)
+            total_value = abs(total['value']) if total else 0
+            large = amount > .05*total_value
+            adjusted = (abs(cash[1]['value'])-amount)/count
+            matching = [(tag, item) for tag, item in candidates
+                        if agrees(item['value'], cash_ps) or agrees(item['value'], adjusted)]
+            if yearly and source == cash[0]:
+                matching = []
+            if matching:
+                tag, item = min(matching, key=lambda pair: (pair[0] != source if source in DIVIDEND_PS else False,
+                                                           -day(pair[1]['end']).toordinal(), abs(pair[1]['value']/cash_ps-1)))
+                return item['value'], tag
+            if large and not candidates and total and not jump:
+                annual_ref = ratio(total_value-amount, annual_shares.get(fiscal_end))
+                for tag in DIVIDEND_PS:
+                    item = period(tag, fiscal_end)
+                    if item and item['value'] > 0 and agrees(item['value'], annual_ref):
+                        return item['value'], tag
+            # A plausible full-year amount conflicts with the cash reference.
+            if any((q := quarter(tag, item)) and 3*q <= item['value'] <= 20*cash_ps
+                   and not agrees(item['value'], cash_ps) for tag, item in candidates):
+                return None, None
+            if jump or cash_ps <= 0 or large:
+                return None, None
+            return finite(cash_ps), cash[0]
+        if jump:
+            return None, None
+        candidates = [(tag, item) for tag, item in candidates if not (q := quarter(tag, item)) or item['value'] >= 1.5*q]
+        if candidates:
+            tag, item = min(candidates, key=lambda pair: (pair[0] != source if source in DIVIDEND_PS else False,
+                                                         -day(pair[1]['end']).toordinal()))
+            return item['value'], tag
+        return None, None
+    def eps(end, count, income, yearly=False):
+        reference = ratio(income, count)
+        if reference is None or reference == 0:
+            return None
+        for tag in EPS_TAGS:
+            item = period(tag, end if yearly else None)
+            if recent(item, end) and (yearly or abs((day(item['end'])-day(income_end)).days) <= 100) and agrees(item['value'], reference):
+                return item['value']
+        return None
+    years = []
+    previous = None
+    for year in summary['years']:
+        count = annual_shares.get(year['end']) if normalized else None
+        years.append(dict(end=year['end'], diluted_shares=count,
+                          eps=eps(year['end'], count, year.get('net_income'), True), dps=None))
+    income = summary.get('net_income_ttm')
+    fiscal_end = summary['years'][-1]['end']
+    income_end = income['end'] if income else fiscal_end
+    end = max([income_end]+[item['end'] for tag in EPS_TAGS+DIVIDEND_PS+DIVIDEND_CASH if (item := period(tag))])
+    counts = [value for date, value in sorted(annual_shares.items()) if date <= end][-2:]+[latest]
+    dps, source = dividend(end, latest, share_jump(counts), fiscal_end)
+    for original, year in zip(summary['years'], years):
+        year['dps'], _ = dividend(year['end'], year['diluted_shares'],
+                                  share_jump([previous, year['diluted_shares']]), year['end'], source, True)
+        if year['dps'] is not None and year['dps'] < .01:
+            year['dps'] = None
+        previous = year['diluted_shares']
+    value = eps(end, latest, income['value']) if income else None
+    if dps is not None and dps < .01:
+        dps = None
+    payout = ratio(dps, value)
+    if payout is not None:
+        candidate = period(source)
+        dps_end = candidate['end'] if candidate and candidate['value'] == dps and recent(candidate, end) else fiscal_end
+        if source in DIVIDEND_CASH:
+            dps_end = candidate['end']
+        eps_end = next(item['end'] for tag in EPS_TAGS if (item := period(tag)) and item['value'] == value
+                       and recent(item, end) and abs((day(item['end'])-day(income_end)).days) <= 100)
+        if abs((day(dps_end)-day(eps_end)).days) > 200:
+            payout = None
+    return dict(dps=dps, eps=value, dps_source=source, years=years,
+                payout_ratio=finite(payout), dividend_growth=per_share_growth(years, 'dps', 3, latest),
+                dividend_growth_1y=per_share_growth(years, 'dps', 1, latest), eps_growth=per_share_growth(years, 'eps', 3, latest),
+                eps_growth_1y=per_share_growth(years, 'eps', 1, latest))
+
+
 def summarize(data):
     gaap = data.get('facts', {}).get('us-gaap', {})
     if foreign_currency(gaap):
@@ -388,12 +570,20 @@ def summarize(data):
             row['liabilities'] = row['assets']-row['equity']
         row['free_cash'] = row['operating_cash']-row['capex'] if None not in (row['operating_cash'], row['capex']) else None
         years.append(row)
-    ttm = next((value for value in map(trailing, flows['net_income']) if value and value['end'] >= ends[-1]), None)
+    ttm = latest_income(flows['net_income'], ends[-1])
     equity = next((dict(value=values[max(values)], end=max(values)) for values in balances['equity'] if values), None)
     shares = [i for i in records(gaap, 'WeightedAverageNumberOfDilutedSharesOutstanding', 'shares') if i.get('start')]
     shares = max(shares, key=lambda i: (i['end'], -length(i)))['val'] if shares else None
-    return dict(company=data.get('entityName', ''), years=years, net_income_ttm=ttm, latest_equity=equity,
-                diluted_shares=shares, scores=score(years))
+    tags = {tag: records(gaap, tag, 'USD/shares') for tag in DIVIDEND_PS+EPS_TAGS}
+    tags.update({tag: records(gaap, tag) for tag in DIVIDEND_CASH+PREFERRED_DIVIDENDS})
+    tags[SHARES_TAG] = records(gaap, SHARES_TAG, 'shares')
+    result = dict(company=data.get('entityName', ''), years=years, net_income_ttm=ttm, latest_equity=equity,
+                  diluted_shares=shares, scores=score(years), per_share_data=tags)
+    verified = per_share(result)
+    for year, extra in zip(years, verified.pop('years')):
+        year.update({name: extra[name] for name in ('eps', 'dps', 'diluted_shares')})
+    result.update(verified)
+    return result
 
 
 # ---------- scores ----------
@@ -473,7 +663,9 @@ def valuation(summary, price, listed_shares, currency='USD', ordinary=True):
     if not price or not diluted or not listed_shares:
         return dict(empty, note='주식 수 정보가 부족해 배수를 계산하지 않습니다.')
     # A few filers report share counts in thousands or millions without scaling them.
-    diluted = next((diluted*unit for unit in (1, 1_000, 1_000_000) if .8 <= listed_shares/(diluted*unit) <= 1.25), diluted)
+    diluted = accepted_shares(diluted, listed_shares)
+    if diluted is None:
+        return dict(empty, note='토스와 SEC의 주식 수 차이가 커서 배수를 계산하지 않습니다.')
     share_ratio = listed_shares/diluted
     note = None
     if .8 <= share_ratio <= 1.25:

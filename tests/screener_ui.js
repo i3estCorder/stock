@@ -114,5 +114,18 @@ function preset(index) { ids['screener-presets'].children[index].dispatch('click
   assert.match(ids['screener-count'].textContent, /기술 지표를 아직 수집/);
   baseStock.rsi = otherStock.rsi = 80; tab('technical').dispatch('click');
   assert.equal(ids['screener-count'].textContent, '조건에 맞는 종목이 없습니다. 조건을 완화해 보세요.');
+  clear();
+  assert.equal(ids['screener-presets'].children[3].textContent, '꾸준한 배당주');
+  preset(3); assert.equal(tab('dividend').getAttribute('aria-selected'), 'true');
+  assert.equal(query().get('dividend_yield_min'), '2.5'); assert.equal(query().get('payout_ratio_max'), '70');
+  assert.equal(query().get('dividend_growth_min'), '3'); assert.equal(ids['screener-presets'].children[3].getAttribute('aria-pressed'), 'true');
+  preset(3); assert.equal(query().has('dividend_yield_min'), false);
+  preset(4); assert.equal(tab('technical').getAttribute('aria-selected'), 'true');
+  preset(5); assert.equal(tab('technical').getAttribute('aria-selected'), 'true');
+  clear(); Object.assign(baseStock, { dividend_yield: .025, dps: 2.1, payout_ratio: .4, eps: 5.3 });
+  tab('dividend').dispatch('click'); assert.equal(cell('dividend_yield'), '2.50%'); assert.equal(cell('dps'), '$2.10');
+  const payoutHead = ids['screener-headers'].children.find(node => node.dataset.column === 'payout_ratio');
+  payoutHead.children[0].dispatch('click'); assert.equal(payoutHead.getAttribute('aria-sort'), 'ascending');
+  tab('growth').dispatch('click'); assert.equal(cell('eps'), '$5.30');
   console.log('Screen state checks passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -216,7 +216,8 @@ def fundamentals_api(symbol: str):
                                        info['securityType'] == 'STOCK')
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         value = dict(market_cap=None, per=None, pbr=None, note='현재가나 주식 수를 가져오지 못해 배수를 계산하지 않았습니다.')
-    return JSONResponse(dict(summary, valuation=value), headers=NO_STORE)
+    public = {key: item for key, item in summary.items() if key != 'per_share_data'}
+    return JSONResponse(dict(public, valuation=value), headers=NO_STORE)
 
 
 @router.put('/api/watchlist/{symbol}')
