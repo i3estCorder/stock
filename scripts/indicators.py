@@ -1,4 +1,4 @@
-"""RSI (Wilder) and MACD (SMA-seeded EMA); no future-price lookahead."""
+"""Screener metrics from daily candles; chart indicators are in web/static/chart_indicators.js."""
 import math
 import statistics
 
@@ -60,21 +60,6 @@ def technical_values(candles):
             for name, value in result.items()}
 
 
-def ema(values, period):
-    result=[None]*len(values)
-    seed=[];previous=None
-    alpha=2/(period+1)
-    for i,value in enumerate(values):
-        if value is None:continue
-        if previous is None:
-            seed.append(value)
-            if len(seed)<period:continue
-            previous=math.fsum(seed[-period:])/period
-        else:previous=alpha*value+(1-alpha)*previous
-        result[i]=previous
-    return result
-
-
 def rsi(values, period=14):
     result=[None]*len(values)
     if len(values)<=period:return result
@@ -91,18 +76,3 @@ def rsi(values, period=14):
         loss=(loss*(period-1)+max(0,-change))/period
         result[i]=value()
     return result
-
-
-def chart_indicators(points):
-    closes = [p['close'] for p in points]
-    volumes = [p['volume'] for p in points]
-    strength = rsi(closes)
-    fast, slow = ema(closes,12), ema(closes,26)
-    macd = [a-b if b is not None else None for a,b in zip(fast,slow)]
-    signal = ema(macd,9)
-    for i,p in enumerate(points):
-        for name, values, period in [(f'ma{n}',closes,n) for n in (5,20,60,120)]+[
-                ('volume_ma20',volumes,20), ('rsi_signal',strength,14)]:
-            p[name] = math.fsum(values[i-period+1:i+1])/period if i>=period-1 and values[i-period+1] is not None else None
-        p.update(rsi=strength[i], macd=macd[i], signal=signal[i],
-                 histogram=macd[i]-signal[i] if signal[i] is not None else None)

@@ -181,7 +181,26 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 .chart-tools details label{display:block}
 #chart-message{min-height:18px;color:#aaa;font-size:12px}
 .market-chart:fullscreen #market-plot{height:calc(100dvh - 130px)}
-@media(max-width:620px){.chart-toolbar output{white-space:normal;overflow:hidden;font-size:12px;line-height:18px;height:36px;min-width:0}.chart-toolbar button{flex-shrink:0}#market-plot{height:560px}.chart-tools{gap:3px}.chart-tools button{padding:6px 8px}}
+@media(max-width:620px){.chart-toolbar output{white-space:normal;overflow:hidden;font-size:12px;line-height:18px;height:36px;min-width:0}.chart-toolbar{flex-wrap:wrap;justify-content:flex-end}.chart-toolbar output{flex-basis:100%}#market-plot{height:560px}.chart-tools{gap:3px}.chart-tools button{padding:6px 8px}}
 #minute-menu>div{left:0;right:auto;min-width:72px}
 #minute-menu button{display:block;width:100%}
 #minute-label.selected{color:white;background:#475264}
+.pane-caption b{font-weight:600}
+#chart-settings{width:min(420px,100vw);max-width:none;height:100dvh;max-height:none;margin:0 0 0 auto;padding:0;border:0;background:#17171c;color:#e6e6ea}
+#chart-settings::backdrop{background:#0006}
+.settings-body{padding:20px}
+.settings-head{display:flex;align-items:center;gap:8px}.settings-head h3{flex:1;margin:0;font-size:18px}
+.settings-tabs{display:flex;gap:20px;margin:18px 0 6px;border-bottom:1px solid #2f2f37}
+.market-chart .settings-tabs button{background:none;border-radius:0;padding:8px 0 10px;font-size:16px;font-weight:600;color:#8b8b94}
+.market-chart .settings-tabs [aria-selected=true]{color:#e6e6ea;box-shadow:inset 0 -2px #e6e6ea}
+.setting{display:flex;align-items:center;gap:16px;padding:14px 0;cursor:pointer}
+.setting span{flex:1}.setting strong{display:block;font-size:16px}.setting small{display:block;margin-top:4px;color:#9a9aa3;font-size:13px;line-height:1.5}
+.setting input{appearance:none;flex:none;width:46px;height:28px;margin:0;padding:0;border:0;border-radius:14px;background:#4b4d55;cursor:pointer;position:relative}
+.setting input:after{content:'';position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:white;transition:transform .15s}
+.setting input:checked{background:#3182f6}.setting input:checked:after{transform:translateX(18px)}
+.market-chart .average-settings summary{background:none;padding:0 0 8px;color:#5a9cf8;font-size:14px}
+.average-line{display:flex;align-items:center;gap:14px;padding:6px 0;font-size:14px}.average-line label{display:flex;align-items:center;gap:6px}.average-line label:first-child{flex:1}
+.average-line input{margin:0}.average-line input[type=number]{width:76px;padding:6px 8px;border:1px solid #3a3a44;border-radius:5px;background:#24242b;color:#e6e6ea;font:inherit}
+.average-line input[type=color]{width:36px;height:30px;padding:2px;border:1px solid #3a3a44;border-radius:5px;background:#24242b}
+#average-error{min-height:20px;margin:4px 0;color:#f58a8f;font-size:13px}
+@media(prefers-reduced-motion:reduce){.setting input:after{transition:none}}

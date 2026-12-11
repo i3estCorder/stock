@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
-from indicators import chart_indicators,ema,rsi,technical_values,TECHNICAL_FIELDS
+from indicators import rsi,technical_values,TECHNICAL_FIELDS
 
 
 def candles(count):
@@ -56,19 +56,3 @@ class IndicatorTests(unittest.TestCase):
         self.assertEqual(rsi([100]*40)[-1],50)
         self.assertEqual(rsi(list(range(100,140)))[-1],100)
         self.assertEqual(rsi(list(range(140,100,-1)))[-1],0)
-        self.assertIsNone(ema([100]*40,12)[10])
-        self.assertEqual(ema([100]*40,12)[11],100)
-
-    def test_chart_averages_signals_and_no_lookahead(self):
-        points=[dict(close=100+i,volume=10+i) for i in range(125)]
-        prefix=[p.copy() for p in points[:60]]
-        chart_indicators(points);chart_indicators(prefix)
-        self.assertEqual(prefix,points[:60])
-        self.assertEqual(points[-1]['ma120'],164.5)
-        self.assertEqual(points[19]['volume_ma20'],19.5)
-        self.assertIsNone(points[26]['rsi_signal'])
-        self.assertEqual(points[27]['rsi_signal'],100)
-        self.assertIsNone(points[32]['signal'])
-        self.assertAlmostEqual(points[33]['macd'],7)
-        self.assertAlmostEqual(points[33]['signal'],7)
-        self.assertAlmostEqual(points[33]['histogram'],0)

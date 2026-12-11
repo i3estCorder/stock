@@ -15,5 +15,11 @@ class ScreenerUiTests(unittest.TestCase):
                               text=True,capture_output=True)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
+    def test_chart_scripts(self):
+        root=Path(__file__).resolve().parents[1]
+        for name in ('chart_indicators.js','stock_chart_ui.js'):
+            result=subprocess.run(['node',str(root/'tests'/name)],cwd=root,text=True,capture_output=True)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
 
 if __name__=='__main__':unittest.main()

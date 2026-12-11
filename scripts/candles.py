@@ -6,7 +6,6 @@ from collections import OrderedDict
 from urllib.parse import urlencode
 
 import toss_api as toss
-from indicators import chart_indicators
 
 INTERVALS = {'1','3','5','10','15','30','60','1d','1w','1M','1y'}
 STORE = OrderedDict()
@@ -144,7 +143,6 @@ def chart(symbol, interval, extend):
     if not rows:
         raise ValueError('Empty history')
     points = group(rows, interval)
-    chart_indicators(points)
     daily = rows[-252:] if base == '1d' else []
     return dict(interval=interval, currency=rows[-1]['currency'], more=more, points=points,
                 last_stamp=rows[-1]['timestamp'], daily_range=[min(r['lowPrice'] for r in daily),
