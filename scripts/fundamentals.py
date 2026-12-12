@@ -23,7 +23,7 @@ WIKIDATA_URL = 'https://query.wikidata.org/sparql?format=json&query='
 TICKERS_URL = 'https://www.sec.gov/files/company_tickers.json'
 YEARS = 5
 # Bump when parsing changes so cached results are rebuilt.
-VERSION = 5
+VERSION = 6  # 6 adds cover_shares
 # Nasdaq 100 members whose CIK Wikidata does not link to the ISIN. Checked against SEC tickers before use.
 KNOWN_CIKS = {'ALAB': 1736297, 'ARM': 1973239, 'ASML': 937966, 'CCEP': 1650107, 'CRWV': 1769628, 'FER': 1468522, 'TRI': 1075124}
 
