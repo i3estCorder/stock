@@ -242,6 +242,11 @@ class ScreenerTests(unittest.TestCase):
         stock=m.row(dict(symbol='A',name='A'),[],data,dict(lastPrice=None,currency='USD'),dict(sharesOutstanding=None,securityType='STOCK'))
         for key in ('price','market_cap','pbr','psr','fcf_yield'):self.assertIsNone(stock[key])
         self.assertIsNone(m.finite(float('inf')))
+        # A merger confirmed by the cover page: market cap only, no ratios built on it.
+        merged=dict(data,cover_shares=dict(value=100,end=m.dt.date.today().isoformat()))
+        stock=m.row(dict(symbol='A',name='A'),[],merged,dict(lastPrice=20,currency='USD'),dict(sharesOutstanding=100,securityType='STOCK'))
+        self.assertEqual(stock['market_cap'],2000)
+        for key in ('per','pbr','psr','fcf_yield'):self.assertIsNone(stock[key])
         for security,shares in (('ADR',10),('STOCK',100)):
             stock=m.row(dict(symbol='A',name='A'),[],data,dict(lastPrice=20,currency='USD'),dict(sharesOutstanding=shares,securityType=security))
             for key in ('market_cap','pbr','psr','fcf_yield'):self.assertIsNone(stock[key])

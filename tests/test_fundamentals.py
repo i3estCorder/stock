@@ -81,6 +81,27 @@ class FundamentalsTests(unittest.TestCase):
         for shares in (40,1):self.assertIsNone(m.valuation(summary,20,shares)['per'])
         self.assertIn('ADR',m.valuation(summary,20,10,ordinary=False)['note'])
 
+    def test_cover_page_share_count(self):
+        dei=lambda *items:{'dei':{'EntityCommonStockSharesOutstanding':{'units':{'shares':[dict(val=v,end=e,filed=f) for v,e,f in items]}}}}
+        self.assertEqual(m.cover_shares(dei((90,'2025-04-20','2025-05-01'),(100,'2026-10-30','2026-11-05'))),dict(value=100,end='2026-10-30'))
+        # Two classes on the latest filing: their conversion is unknown, so no count.
+        self.assertIsNone(m.cover_shares(dei((100,'2026-10-30','2026-11-05'),(5,'2026-10-30','2026-11-05'))))
+        self.assertIsNone(m.cover_shares({}))
+        today=m.dt.date(2026,12,12)
+        summary=dict(self.full(),diluted_shares=None,cover_shares=dict(value=10,end='2026-10-30'))
+        # No SEC diluted count: a fresh cover count that matches Toss within 5% unlocks every figure.
+        value=m.valuation(summary,20,10.4,today=today)
+        self.assertEqual((value['market_cap'],value['multiples']),(208,True));self.assertIsNotNone(value['per'])
+        self.assertIn('표지',value['note'])
+        for cover,listed in ((dict(value=10,end='2026-01-01'),10),(dict(value=10,end='2026-10-30'),11),(None,10),(dict(value=10,end='bad'),10)):
+            self.assertIsNone(m.valuation(dict(summary,cover_shares=cover),20,listed,today=today)['market_cap'])
+        # A merger: Toss and the cover agree but differ from the diluted count of the earnings period, so only the cap.
+        merged=m.valuation(dict(summary,diluted_shares=6),20,10,today=today)
+        self.assertEqual((merged['market_cap'],merged['per'],merged['pbr'],merged['multiples']),(200,None,None,False))
+        # Counts that already gave a value keep the old rules even with a cover count.
+        self.assertIn('여러 종류',m.valuation(dict(summary,diluted_shares=20,cover_shares=dict(value=10,end='2026-10-30')),20,10,today=today)['note'])
+        self.assertIsNone(m.valuation(dict(summary,diluted_shares=10),20,10,today=today)['note'])
+
     def test_index_cik_table_and_unsupported_symbol(self):
         html='<table><tr><th>Symbol</th><th>Security</th><th>CIK</th></tr><tr><td>BRK.B</td><td>Berkshire</td><td>0001067983</td></tr></table>'
         self.assertEqual(m.parse_index_ciks(html),{'BRK-B':1067983})

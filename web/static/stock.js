@@ -74,8 +74,10 @@
     showScores(data.scores); showResults(data);
     const value = data.valuation, cap = value.market_cap, note = document.getElementById('valuation-note');
     text('fact-cap', missing(cap) ? '-' : cap >= 1e12 ? `$${(cap / 1e12).toFixed(2)}T` : `$${billions(cap)}B`);
-    text('fact-per', (!data.currency || data.currency === 'USD') && !missing(cap) && missing(value.per) ? '순손실' : times(value.per));
-    text('fact-pbr', (!data.currency || data.currency === 'USD') && !missing(cap) && missing(value.pbr) ? '자본 마이너스' : times(value.pbr));
+    // An empty multiple means a loss or negative equity only when multiples were calculated at all.
+    const judged = (!data.currency || data.currency === 'USD') && !missing(cap) && value.multiples !== false;
+    text('fact-per', judged && missing(value.per) ? '순손실' : times(value.per));
+    text('fact-pbr', judged && missing(value.pbr) ? '자본 마이너스' : times(value.pbr));
     note.hidden = !value.note; note.textContent = value.note || '';
   }).catch(error => text('fundamentals-status', error.message));
 

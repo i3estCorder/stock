@@ -194,8 +194,8 @@ def row(stock, indices, summary, quote, info, sector=None):
     ratio = lambda top, bottom: fundamentals.ratio(finite(top), finite(bottom))
     result = dict(symbol=stock['symbol'], name=stock['name'], indices=indices, price=price,
                 market_cap=value['market_cap'], per=value['per'], pbr=value['pbr'],
-                psr=ratio(value['market_cap'], last.get('revenue')),
-                fcf_yield=ratio(last.get('free_cash'), value['market_cap']),
+                psr=ratio(value['market_cap'], last.get('revenue')) if value['multiples'] else None,
+                fcf_yield=ratio(last.get('free_cash'), value['market_cap']) if value['multiples'] else None,
                 revenue_growth=fundamentals.growth_rate(years, 'revenue', 3),
                 revenue_growth_1y=fundamentals.growth_rate(years, 'revenue', 1),
                 net_income_growth=fundamentals.growth_rate(years, 'net_income', 3),

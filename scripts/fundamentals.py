@@ -593,6 +593,21 @@ def latest_shares(items):
                key=lambda item: (item['end'], -length(item)), default=None)
 
 
+COVER_AGE = 200  # days a cover page share count stays usable
+
+
+def cover_shares(facts):
+    """Shares outstanding from the cover page of the latest filing, only when it reports a single class."""
+    items = [item for item in facts.get('dei', {}).get('EntityCommonStockSharesOutstanding', {}).get('units', {}).get('shares', [])
+             if finite(item.get('val')) and item['val'] > 0 and item.get('filed') and item.get('end')]
+    if not items:
+        return None
+    filed = max(item['filed'] for item in items)
+    latest = [item for item in items if item['filed'] == filed]
+    # Several values on one filing are separate share classes whose conversion ratios are unknown.
+    return dict(value=latest[0]['val'], end=latest[0]['end']) if len(latest) == 1 else None
+
+
 def summarize(data):
     facts = data.get('facts', {})
     for taxonomy, flow_tags, balance_tags, share_tags in (
@@ -638,7 +653,7 @@ def summarize(data):
     tags.update({tag: records(gaap, tag, currency) for tag in dividend_cash+PREFERRED_DIVIDENDS})
     tags[shares_tag] = diluted
     result = dict(company=data.get('entityName', ''), currency=currency, taxonomy=taxonomy, years=years, net_income_ttm=ttm, latest_equity=equity,
-                  diluted_shares=shares, scores=score(years), per_share_data=tags)
+                  diluted_shares=shares, cover_shares=cover_shares(facts), scores=score(years), per_share_data=tags)
     verified = per_share(result)
     for year, extra in zip(years, verified.pop('years')):
         year.update({name: extra[name] for name in ('eps', 'dps', 'diluted_shares')})
@@ -714,25 +729,47 @@ def score(years):
 
 # ---------- valuation ----------
 
-def valuation(summary, price, listed_shares, currency='USD', ordinary=True):
-    """Market cap, PER and PBR. Returns a reason instead of numbers when share counts disagree."""
-    empty = dict(market_cap=None, per=None, pbr=None, note=None)
+def confirmed_listing(summary, listed_shares, today=None):
+    """True when a recent single class cover page count agrees with the Toss listed share count within 5%."""
+    cover = summary.get('cover_shares')
+    try:
+        age = ((today or dt.date.today())-dt.date.fromisoformat(cover['end'])).days
+    except (TypeError, KeyError, ValueError):
+        return False
+    return bool(listed_shares) and 0 <= age <= COVER_AGE and finite(cover.get('value')) and .95 <= listed_shares/cover['value'] <= 1.05
+
+
+def valuation(summary, price, listed_shares, currency='USD', ordinary=True, today=None):
+    """Market cap, PER and PBR. Returns a reason instead of numbers when share counts disagree.
+
+    multiples is False when only the market cap can be trusted, so PSR and FCF yield must stay empty too."""
+    empty = dict(market_cap=None, per=None, pbr=None, note=None, multiples=True)
     if currency != 'USD' or not ordinary:
         return dict(empty, note='ADR은 주식 교환 비율이 달라 시가총액과 배수를 계산하지 않습니다.')
-    diluted = summary['diluted_shares']
-    if not price or not diluted or not listed_shares:
+    if not price or not listed_shares:
         return dict(empty, note='주식 수 정보가 부족해 배수를 계산하지 않습니다.')
+    diluted = summary['diluted_shares']
     # A few filers report share counts in thousands or millions without scaling them.
-    diluted = accepted_shares(diluted, listed_shares)
-    if diluted is None:
-        return dict(empty, note='토스와 SEC의 주식 수 차이가 커서 배수를 계산하지 않습니다.')
-    share_ratio = listed_shares/diluted
+    accepted = accepted_shares(diluted, listed_shares) if diluted else None
+    share_ratio = listed_shares/accepted if accepted else None
     note = None
-    if .8 <= share_ratio <= 1.25:
+    if share_ratio is not None and .8 <= share_ratio <= 1.25:
         shares = listed_shares
-    elif .25 <= share_ratio < .8:
-        shares = diluted
+    elif share_ratio is not None and .25 <= share_ratio < .8:
+        shares = accepted
         note = '여러 종류의 주식을 발행한 것으로 보여, SEC 공시의 전체 희석 주식 수로 계산했습니다.'
+    elif confirmed_listing(summary, listed_shares, today):
+        # Only reached where the SEC count alone gave no value before.
+        shares = listed_shares
+        if diluted:
+            # Earnings cover a period with a very different share count (a merger or a split), so only the cap holds.
+            return dict(empty, market_cap=price*shares, multiples=False,
+                        note='최근 공시 표지의 발행 주식 수로 시가총액을 계산했습니다. 실적 기간의 주식 수와 차이가 커서(합병, 분할 등) 배수는 계산하지 않습니다.')
+        note = 'SEC 희석 주식 수가 없어, 최근 공시 표지의 발행 주식 수와 일치하는 토스 상장 주식 수로 계산했습니다.'
+    elif not diluted:
+        return dict(empty, note='주식 수 정보가 부족해 배수를 계산하지 않습니다.')
+    elif accepted is None:
+        return dict(empty, note='토스와 SEC의 주식 수 차이가 커서 배수를 계산하지 않습니다.')
     else:
         return dict(empty, note='토스와 SEC의 주식 수 차이가 커서 배수를 계산하지 않습니다. 최근 주식 분할이나 복수 주식이 원인일 수 있습니다.')
     cap = price*shares
@@ -742,4 +779,4 @@ def valuation(summary, price, listed_shares, currency='USD', ordinary=True):
         return dict(empty, market_cap=cap, note=f'{note} {currency_note}' if note else currency_note)
     income, equity = summary['net_income_ttm'], summary['latest_equity']
     return dict(market_cap=cap, per=cap/income['value'] if income and income['value'] > 0 else None,
-                pbr=cap/equity['value'] if equity and equity['value'] > 0 else None, note=note)
+                pbr=cap/equity['value'] if equity and equity['value'] > 0 else None, note=note, multiples=True)
