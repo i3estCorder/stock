@@ -78,7 +78,6 @@ footer{max-width:1320px;margin:auto;border-top:1px solid var(--line);padding:24p
 .watchlist-empty{margin-top:12px}
 #watchlist-status{margin:0;min-height:20px}
 .matches-table .number{text-align:right;font-variant-numeric:tabular-nums}
-.watchlist td.number[data-price]{font-size:16px;font-weight:700}
 .stock-heading{margin-bottom:24px}
 .stock-error{margin-top:24px}
 .stock-price{font-size:13px}
@@ -218,3 +217,46 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 .save-form{flex-wrap:wrap;gap:8px}
 .save-form input{min-width:0;max-width:100%}
 #saved-message{margin:6px 0 0}#saved-message:empty{display:none}
+.watchlist{table-layout:fixed;background:white;border:1px solid var(--line)}
+.watchlist th,.watchlist td,.watchlist tbody th{padding:10px clamp(3px,0.7vw,10px)}
+.watchlist thead th:first-child{width:19%}
+.watchlist thead th:nth-child(2){width:10%}
+.watchlist thead th:nth-child(3),.watchlist thead th:nth-child(4){width:13%}
+.watchlist thead th:last-child{width:60px}
+.watchlist .sort-button,.watchlist .match-select{white-space:normal;overflow-wrap:anywhere;min-width:0;padding:0}
+.watchlist .match-select span{max-width:100%}
+.watchlist [data-cell=memo]{display:block;font-size:12px;font-weight:400;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.watchlist [data-cell=change],.watchlist [data-cell=target] span{display:block;font-size:12px}
+.watchlist svg{display:block;max-width:100%}
+.watch-sort,.watch-label{display:none}
+.watch-actions{text-align:right}
+@media(min-width:721px) and (max-width:1000px){
+  .watchlist,.watchlist .sort-button,.watchlist [data-cell=change],.watchlist [data-cell=target] span{font-size:11px}
+  .watchlist th,.watchlist td,.watchlist tbody th{padding:9px 3px}
+  .watchlist thead th:first-child{width:16%}
+  .watchlist thead th:nth-child(4){width:14%}
+}
+@media(max-width:720px){
+  .watch-sort{display:flex;align-items:center;gap:8px;margin:12px 0}
+  .watch-sort select{flex:1;min-width:0}
+  .watchlist,.watchlist tbody,.watchlist tbody tr:not([data-symbol]),.watchlist tbody tr:not([data-symbol]) td{display:block;border:0;background:transparent}
+  .watchlist thead{display:none}
+  .watchlist tr[data-symbol]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 6px;background:white;border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}
+  .watchlist tbody tr[data-symbol]>*{padding:0;border:0;min-width:0}
+  .watchlist tr[data-symbol] th{display:contents}
+  .watchlist .match-select{grid-area:1/1/2/3}
+  .watch-price{grid-area:1/3/2/4}
+  .watchlist [data-spark]{grid-area:2/1/3/4}
+  .watchlist svg{width:100%;height:32px}
+  .watchlist td.watch-metric,.watchlist .watch-metric .number{text-align:left}
+  .watch-label{display:block;font-size:11px;color:var(--muted)}
+  .watchlist [data-cell=memo]{grid-area:5/1/6/3;align-self:center}
+  .watch-actions{grid-area:5/3/6/4}
+  .watchlist .watch-editor{white-space:normal;max-width:100%}
+}
+.watchlist .positive{color:#f04452}
+.watchlist .negative{color:#3182f6}
+.watchlist button.secondary{padding:6px 8px;font-size:13px}
+.watch-editor{display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:min(800px,80vw)}
+.watch-editor input{min-width:0;max-width:100%}
+#watchlist-status{overflow-wrap:anywhere;margin-top:8px}

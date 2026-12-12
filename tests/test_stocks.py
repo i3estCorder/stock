@@ -1,4 +1,6 @@
 import datetime as dt
+import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -49,6 +51,108 @@ class StockTests(unittest.TestCase):
         self.assertEqual(self.client.put('/api/watchlist/AAPL').status_code,500)
         self.assertEqual(self.path.read_text(),'broken')
         self.assertEqual(self.client.get('/stocks').status_code,200)
+
+    def test_watchlist_notes(self):
+        self.path.parent.mkdir()
+        self.path.write_text('{"symbols":["AAPL"]}')
+        url = '/api/watchlist/AAPL/note'
+        for price in (120, 180, None):
+            memo = '애플' if price else ''
+            response = self.client.put(url, json=dict(target=price, memo=' '+memo+' '))
+            self.assertEqual(response.json(), dict(target=price, memo=memo))
+            notes = json.loads(self.path.read_text())['notes']
+            self.assertEqual(notes, {'AAPL': response.json()} if price else {})
+        for price, memo in [(0,''), (-1,''), (1e7,''), (True,''), ('1',''), (1,'a'*201), (1,'a\n'), (1,None)]:
+            self.assertEqual(self.client.put(url, json=dict(target=price, memo=memo)).status_code, 400)
+        self.assertEqual(self.client.put(url, headers={'origin':'https://foreign.invalid'}).status_code, 403)
+        self.client.put(url, json=dict(target=None, memo='메모'))
+        self.client.delete('/api/watchlist/AAPL')
+        self.assertEqual(json.loads(self.path.read_text())['notes'], {})
+        self.assertEqual(self.client.put(url, json=dict(target=10, memo='')).status_code, 404)
+        self.path.write_text('broken')
+        self.assertEqual(self.client.put(url, json=dict(target=10, memo='')).status_code, 500)
+        self.assertEqual(self.path.read_text(), 'broken')
+
+    def dashboard_fixture(self, symbols, members):
+        self.path.parent.mkdir()
+        self.path.write_text(json.dumps(dict(symbols=symbols, notes={'AAPL':dict(target=100,memo='관심')})))
+        day = dt.date(2026, 12, 11)
+        self.enterContext(patch.object(stocks.screener, 'TECHNICAL_CACHE', self.path.parent/'technical'))
+        self.enterContext(patch.object(stocks, 'last_session', return_value=day))
+        self.enterContext(patch.object(stocks, 'TECH_PACE', return_value=None))
+        self.enterContext(patch.object(stocks, 'TECH_FAILURES', {}))
+        self.enterContext(patch.object(stocks.screener, 'read', return_value=dict(stocks=members, requested_session=str(day))))
+        self.live = self.enterContext(patch.object(stocks, 'quotes', return_value={
+            symbol:dict(price=110, time='2026-12-12T01:00:00Z') for symbol in symbols}))
+        candles = [dict(timestamp=str(day-dt.timedelta(days=100-i)), closePrice=i+1,
+                        highPrice=i+2, lowPrice=i+1, volume=1) for i in range(101)]
+        return self.enterContext(patch.object(stocks.toss, 'fetch', return_value=(candles, 1)))
+
+    def test_dashboard_member(self):
+        self.dashboard_fixture(['AAPL'], [dict(symbol='AAPL', per=22, rsi=60, growth=75)])
+        stocks.screener.fetch_technicals('AAPL', stocks.last_session(), lambda: None)
+        response = self.client.get('/api/watchlist/dashboard')
+        self.assertEqual(response.headers['cache-control'], 'no-store')
+        item = response.json()['stocks'][0]
+        self.assertEqual((item['per'], item['rsi'], item['growth'], item['memo']), (22,60,75,'관심'))
+        self.assertEqual(item['spark'], list(range(39,102)))
+        self.assertEqual(item['previous_close'], 100)
+        self.assertAlmostEqual(item['change'], .1)
+        self.assertAlmostEqual(item['target_gap'], .1)
+        self.live.side_effect = OSError()
+        response = self.client.get('/api/watchlist/dashboard')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('quote_error', response.json())
+        self.assertIsNone(response.json()['stocks'][0]['price'])
+
+    def test_partial_member_uses_missing_technical_fields_only(self):
+        member = dict(symbol='AAPL', per=17, growth=None, rsi=None, high52_gap=0, return_1m=None, technical_date=None)
+        self.dashboard_fixture(['AAPL'], [member])
+        item = self.client.get('/api/watchlist/dashboard').json()['stocks'][0]
+        self.assertEqual((item['per'], item['growth'], item['high52_gap']), (17, None, 0))
+        self.assertEqual(item['technical_date'], '2026-12-11')
+        self.assertIsNotNone(item['rsi'])
+        self.assertIsNotNone(item['return_1m'])
+        self.assertIsNone(member['rsi'])
+
+    def test_member_refills_old_or_empty_closes(self):
+        fetch = self.dashboard_fixture(['AAPL'], [dict(symbol='AAPL', rsi=42, per=17)])
+        path = stocks.screener.technical_path('AAPL')
+        path.parent.mkdir()
+        for version in (1, 2):
+            path.write_text(json.dumps(dict(version=version, session='2026-12-11',
+                                            metrics=dict(technical_date='2026-12-11'), closes=[])))
+            for _ in range(2):
+                item = self.client.get('/api/watchlist/dashboard').json()['stocks'][0]
+                self.assertEqual((item['rsi'], item['per'], len(item['spark'])), (42, 17, 63))
+                self.assertAlmostEqual(item['change'], .1)
+            self.assertEqual(fetch.call_count, version)
+            self.assertEqual(json.loads(path.read_text())['version'], 2)
+
+    def test_dashboard_on_demand(self):
+        fetch = self.dashboard_fixture(['AAPL','B','C','D','E','F'], [])
+        url = '/api/watchlist/dashboard'
+        items = self.client.get(url).json()['stocks']
+        self.assertEqual(fetch.call_count, 5)
+        self.assertTrue(items[-1]['pending'])
+        self.assertIsNone(items[0]['per'])
+        self.assertIsNotNone(items[0]['rsi'])
+        self.assertEqual(len(items[0]['spark']), 63)
+        self.assertFalse(self.client.get(url).json()['stocks'][-1]['pending'])
+        self.client.get(url)
+        self.assertEqual(fetch.call_count, 6)
+
+    def test_dashboard_failed_fetch(self):
+        fetch = self.dashboard_fixture(['AAPL'], [])
+        fetch.side_effect = OSError()
+        for _ in range(2):
+            item = self.client.get('/api/watchlist/dashboard').json()['stocks'][0]
+            self.assertTrue(item['note'])
+            self.assertIsNone(item['rsi'])
+        self.assertEqual(fetch.call_count, 1)
+
+    def test_watchlist_ui(self):
+        subprocess.run(['node', 'tests/watchlist_ui.js'], cwd=Path(__file__).resolve().parents[1], check=True)
 
     def test_conditions_crud(self):
         url = '/api/screener/conditions'

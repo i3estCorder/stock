@@ -87,6 +87,19 @@ class ScreenerTests(unittest.TestCase):
         self.assertEqual(m.history.load(data['requested_session']), data)
         self.assertIsNone(m.status()['history_error'])
 
+    def test_technical_closes_version(self):
+        import json
+        session = m.toss.last_session()
+        m.fetch_technicals('AAA', session, lambda: None)
+        path = m.technical_path('AAA')
+        data = json.loads(path.read_text())
+        self.assertEqual(data['version'], 2)
+        self.assertEqual(data['closes'], [[str(session-dt.timedelta(days=69-i)), 283+i] for i in range(70)])
+        self.assertNotIn('closes', m.cached_technicals('AAA', session))
+        path.write_text(json.dumps(dict(data, version=1)))
+        self.assertIsNone(m.cached_technicals('AAA', session))
+        self.assertEqual(m.cached_closes('AAA'), [])
+
     def test_requests_are_split_into_batches(self):
         with patch.object(m,'BATCH',2):self.assertEqual(len(m.batches('prices',['A','B','C'],'test')),3)
         self.assertEqual(m.toss.request.call_count,2)

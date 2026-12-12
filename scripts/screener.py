@@ -14,7 +14,7 @@ import toss_api as toss
 from indicators import technical_values, TECHNICAL_FIELDS
 
 VERSION = 4
-TECHNICAL_VERSION = 1
+TECHNICAL_VERSION = 2
 SNAPSHOT = fundamentals.CACHE.parent/'screener-v4.json'
 TECHNICAL_CACHE = fundamentals.CACHE.parent/'technicals'
 FIELDS = {key: dict(key=key, label=label, unit=unit, hint=hint) for key, label, unit, hint in (
@@ -309,6 +309,39 @@ def cached_technicals(symbol, session, exact=False):
         return None
 
 
+def cached_closes(symbol):
+    try:
+        data = json.loads(technical_path(symbol).read_text())
+        if data['version'] == TECHNICAL_VERSION:
+            return [[dt.date.fromisoformat(date).isoformat(), price] for date, value in data['closes']
+                    if (price := finite(value)) and price > 0]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return []
+
+
+def fetch_technicals(symbol, session, pace):
+    candles, _ = toss.fetch(symbol, 253, session, toss.token(), allow_partial=True,
+                            page_pause=0, before_request=pace)
+    metrics = technical_values(candles)
+    closes = [[item['timestamp'][:10], price] for item in candles
+              if (price := finite(item.get('closePrice'))) and price > 0]
+    fundamentals.write_cache(technical_path(symbol), dict(version=TECHNICAL_VERSION,
+                              session=session.isoformat(), metrics=metrics, closes=closes[-70:]))
+    return metrics
+
+
+def pacer():
+    previous = None
+
+    def pace():
+        nonlocal previous
+        if previous is not None:
+            time.sleep(max(0, 1.05-(time.monotonic()-previous)))
+        previous = time.monotonic()
+    return pace
+
+
 def save(result):
     global SNAPSHOT_STAMP
     result['updated'] = now().isoformat()
@@ -326,22 +359,13 @@ def prices(result, session):
         STATE['stage'] = 'prices'
     rows = result['stocks']
     progress(0, len(rows))
-    previous, streak = None, 0
-    def pace():
-        nonlocal previous
-        if previous is not None:
-            time.sleep(max(0, 1.05-(time.monotonic()-previous)))
-        previous = time.monotonic()
+    pace, streak = pacer(), 0
     for index, item in enumerate(rows, 1):
         symbol = item['symbol']
         metrics = cached_technicals(symbol, session, exact=True)
         if metrics is None:
             try:
-                candles, _ = toss.fetch(symbol, 253, session, toss.token(), allow_partial=True,
-                                        page_pause=0, before_request=pace)
-                metrics = technical_values(candles)
-                fundamentals.write_cache(technical_path(symbol), dict(version=TECHNICAL_VERSION,
-                                          session=session.isoformat(), metrics=metrics))
+                metrics = fetch_technicals(symbol, session, pace)
                 streak = 0
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 result['price_failed'].append(symbol)

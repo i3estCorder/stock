@@ -38,28 +38,185 @@
     if (event.key === 'Escape') { options.hidden = true; query.focus(); }
   });
 
-  const rows = () => [...document.querySelectorAll('tr[data-symbol]')], message = document.getElementById('watchlist-status');
-  async function loadQuotes() {
-    if (!rows().length) return;
-    try {
-      const response = await fetch('/api/quotes?symbols=' + encodeURIComponent(rows().map(row => row.dataset.symbol).join(',')), { cache: 'no-store' });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail);
-      for (const row of rows()) {
-        const quote = data.quotes[row.dataset.symbol];
-        if (quote) row.querySelector('[data-price]').textContent = '$' + quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-      }
-    } catch (error) { message.textContent = error.message || '현재가를 가져오지 못했습니다.'; }
+  const body = document.getElementById('watch-rows'), message = document.getElementById('watchlist-status');
+  const rows = [...document.querySelectorAll('tr[data-symbol]')], heads = [...document.querySelectorAll('[data-sort]')];
+  const select = document.getElementById('watch-sort'), toggle = document.getElementById('watch-order');
+  const params = new URLSearchParams(location.search);
+  let sort = params.get('sort'), descending = params.get('order') !== 'asc';
+  if (sort === 'target') sort = 'target_gap';
+  if (!heads.some(head => head.dataset.sort === sort)) sort = '';
+  let interval, editor, session, refreshed, quoteError, loading = false;
+  const money = value => value == null ? '-' : '$' + value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  const cell = (row, key) => row.querySelector('[data-cell=' + key + ']');
+  function percent(node, value) {
+    node.textContent = value == null ? '-' : (value > 0 ? '+' : '') + (value * 100).toFixed(1) + '%';
+    node.className = 'number' + (value > 0 ? ' positive' : value < 0 ? ' negative' : '');
   }
-  for (const button of document.querySelectorAll('[data-remove]')) button.addEventListener('click', async () => {
-    const row = button.closest('tr'); button.disabled = true; message.textContent = '';
-    try {
-      const response = await fetch('/api/watchlist/' + encodeURIComponent(row.dataset.symbol), { method: 'DELETE' });
-      if (!response.ok) throw new Error((await response.json()).detail);
-      row.remove();
-      const empty = !rows().length;
-      document.getElementById('watchlist-empty').hidden = !empty; document.getElementById('watchlist-table').hidden = empty;
-    } catch (error) { button.disabled = false; message.textContent = error.message || '제거하지 못했습니다. 다시 시도해 주세요.'; }
+  function spark(node, values) {
+    node.replaceChildren();
+    if (values.length < 2) return;
+    const create = tag => document.createElementNS('http://www.w3.org/2000/svg', tag);
+    const svg = create('svg'), line = create('polyline'), low = Math.min(...values), span = Math.max(...values) - low;
+    const change = values.at(-1) / values[0] - 1;
+    svg.setAttribute('viewBox', '0 0 96 28'); svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('width', '88'); svg.setAttribute('height', '28'); svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', '최근 3개월 종가 ' + (Math.abs(change) * 100).toFixed(1) + '% ' + (change < 0 ? '하락' : change > 0 ? '상승' : '보합'));
+    line.setAttribute('fill', 'none'); line.setAttribute('stroke', change >= 0 ? '#f04452' : '#3182f6');
+    line.setAttribute('stroke-width', '1.5');
+    line.setAttribute('points', values.map((v, i) => [1 + i * 94 / (values.length - 1), span ? 26 - 24 * (v - low) / span : 14].join(',')).join(' '));
+    svg.append(line); node.append(svg);
+  }
+  function prices(row) {
+    const stock = row.stock;
+    cell(row, 'price').textContent = money(stock.price);
+    percent(cell(row, 'change'), stock.change);
+    const target = cell(row, 'target');
+    target.textContent = money(stock.target);
+    stock.target_gap = stock.target && stock.price != null ? stock.price / stock.target - 1 : null;
+    if (stock.target) {
+      const gap = document.createElement('span');
+      gap.setAttribute('aria-label', '목표가 대비'); percent(gap, stock.target_gap); target.append(gap);
+    }
+  }
+  function render(row) {
+    const stock = row.stock;
+    prices(row);
+    spark(row.querySelector('[data-spark]'), stock.spark);
+    for (const key of ['rsi', 'per', 'growth']) {
+      const node = cell(row, key);
+      node.textContent = stock[key] == null ? '-' : stock[key].toFixed(key === 'growth' ? 0 : 1);
+      node.title = !stock.in_screener && key !== 'rsi' ? '스크리너 대상이 아니어서 재무 지표가 없습니다.' : stock.note || '';
+    }
+    for (const key of ['return_1m', 'high52_gap']) percent(cell(row, key), stock[key]);
+    const memo = cell(row, 'memo');
+    memo.textContent = memo.title = stock.memo || ''; memo.hidden = !stock.memo;
+    row.querySelector('[data-edit]').disabled = false;
+  }
+  function orderRows() {
+    select.value = sort; toggle.disabled = !sort;
+    toggle.textContent = descending ? '높은 순' : '낮은 순';
+    for (const head of heads) head.setAttribute('aria-sort', head.dataset.sort !== sort ? 'none' : descending ? 'descending' : 'ascending');
+    if (editor) return;
+    if (!sort) { body.append(...rows); return; }
+    const sorted = [...rows].sort((a, b) => {
+      const x = a.stock?.[sort], y = b.stock?.[sort];
+      if (x == null || y == null || x === '' || y === '') return Number(x == null || x === '') - Number(y == null || y === '');
+      return (typeof x === 'string' ? x.localeCompare(y) : x - y) * (descending ? -1 : 1);
+    });
+    body.append(...sorted);
+  }
+  function changeSort(key, desc) {
+    sort = key; descending = desc;
+    if (sort) { params.set('sort', sort); params.set('order', descending ? 'desc' : 'asc'); }
+    else { params.delete('sort'); params.delete('order'); }
+    history.replaceState(null, '', params.size ? '?' + params : location.pathname);
+    orderRows();
+  }
+  for (const head of heads) head.querySelector('button').addEventListener('click', () => {
+    changeSort(head.dataset.sort, sort !== head.dataset.sort || !descending);
   });
-  loadQuotes();
+  select.addEventListener('change', () => changeSort(select.value, true));
+  toggle.addEventListener('click', () => changeSort(sort, !descending));
+  function report() {
+    const notes = rows.filter(row => row.stock?.note).map(row => row.dataset.symbol + ' ' + row.stock.note);
+    message.textContent = rows.length ? ['기준: ' + (session || '-') + ' 종가 지표, 현재가 ' + (refreshed || '-') + ' 갱신', quoteError, ...notes].filter(Boolean).join(' / ') : '';
+  }
+  const clock = () => new Date().toTimeString().slice(0, 8);
+  async function request(url, options) {
+    const response = await fetch(url, { cache: 'no-store', ...options }), data = await response.json();
+    if (!response.ok) throw new Error(data.detail || '요청에 실패했습니다.');
+    return data;
+  }
+  async function dashboard(retry = false) {
+    if (!rows.length) return;
+    loading = true;
+    try {
+      const data = await request('/api/watchlist/dashboard');
+      session = data.session; quoteError = data.quote_error;
+      if (!quoteError) refreshed = clock();
+      for (const row of rows) {
+        const stock = data.stocks.find(item => item.symbol === row.dataset.symbol);
+        if (!stock) continue;
+        if (row.saved) Object.assign(stock, row.saved);
+        row.stock = stock; render(row);
+      }
+      orderRows(); report();
+      if (!retry && data.stocks.some(item => item.pending)) setTimeout(() => dashboard(true), 10000);
+    } catch (error) { message.textContent = error.message; }
+    finally { loading = false; }
+  }
+  async function refresh() {
+    if (loading || !rows.length || document.visibilityState !== 'visible') return;
+    loading = true;
+    try {
+      const data = await request('/api/quotes?symbols=' + encodeURIComponent(rows.map(row => row.dataset.symbol).join(',')));
+      quoteError = '';
+      for (const row of rows) {
+        if (!row.stock) continue;
+        const quote = data.quotes[row.dataset.symbol], previous = row.stock.previous_close;
+        row.stock.price = quote?.price ?? null;
+        row.stock.change = quote && previous ? quote.price / previous - 1 : null;
+        if (!quote) quoteError = '현재가를 가져오지 못했습니다.';
+        prices(row);
+      }
+      refreshed = clock(); orderRows();
+    } catch (error) { quoteError = error.message; }
+    finally { loading = false; report(); }
+  }
+  function schedule() {
+    clearInterval(interval);
+    if (document.visibilityState === 'visible' && rows.length) interval = setInterval(refresh, 15000);
+  }
+  document.addEventListener('visibilitychange', () => { schedule(); refresh(); });
+  function closeEditor() {
+    if (!editor) return;
+    const button = editor.button;
+    editor.remove(); editor = null; orderRows(); button.focus();
+  }
+  function edit(row, button) {
+    closeEditor();
+    const panel = document.createElement('tr'), container = document.createElement('td'), form = document.createElement('form');
+    const target = document.createElement('input'), memo = document.createElement('input');
+    const save = document.createElement('button'), cancel = document.createElement('button'), error = document.createElement('span');
+    panel.button = button; editor = panel; container.colSpan = 10; form.className = 'watch-editor';
+    target.type = 'number'; target.step = 'any'; target.value = row.stock.target ?? '';
+    memo.maxLength = 200; memo.value = row.stock.memo;
+    for (const [input, label] of [[target, '목표 매수가'], [memo, '메모']]) {
+      input.placeholder = label; input.setAttribute('aria-label', label);
+    }
+    save.textContent = '저장'; cancel.textContent = '취소'; cancel.type = 'button'; cancel.className = 'secondary';
+    cancel.addEventListener('click', closeEditor);
+    form.addEventListener('keydown', event => { if (event.key === 'Escape') closeEditor(); });
+    form.addEventListener('submit', async event => {
+      event.preventDefault(); save.disabled = true;
+      try {
+        row.saved = await request('/api/watchlist/' + encodeURIComponent(row.dataset.symbol) + '/note', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target: target.value === '' ? null : Number(target.value), memo: memo.value })
+        });
+        Object.assign(row.stock, row.saved); render(row);
+        if (editor === panel) closeEditor();
+      } catch (failure) { error.textContent = failure.message; save.disabled = false; }
+    });
+    const remove = document.createElement('button');
+    remove.type = 'button'; remove.className = 'secondary'; remove.textContent = '관심종목에서 제거';
+    remove.addEventListener('click', async () => {
+      remove.disabled = true;
+      try {
+        await request('/api/watchlist/' + encodeURIComponent(row.dataset.symbol), { method: 'DELETE' });
+        if (editor?.button === button) closeEditor();
+        row.remove(); rows.splice(rows.indexOf(row), 1);
+        document.getElementById('watchlist-empty').hidden = !!rows.length;
+        document.getElementById('watchlist-table').hidden = !rows.length;
+        schedule(); report();
+      } catch (error) { remove.disabled = false; message.textContent = error.message; }
+    });
+    form.append(target, memo, save, cancel, remove, error);
+    container.append(form); panel.append(container); row.after(panel); target.focus();
+  }
+  for (const row of rows) {
+    const button = row.querySelector('[data-edit]');
+    button.addEventListener('click', () => edit(row, button));
+  }
+  dashboard(); schedule();
 })();

@@ -11,9 +11,24 @@
 <section aria-labelledby="watchlist-title"><h2 id="watchlist-title">관심종목</h2>
 {% if error %}<div class="notice">{{ error }}</div>{% endif %}
 <p id="watchlist-empty" class="watchlist-empty" {% if stocks %}hidden{% endif %}>저장한 종목이 없습니다. 종목을 검색해 연 다음 "관심종목에 추가"를 누르세요.</p>
-<p id="watchlist-status" class="field-hint" role="status"></p>
-<div class="table-scroll" id="watchlist-table" {% if not stocks %}hidden{% endif %}><table class="matches-table watchlist"><thead><tr><th scope="col">종목</th><th scope="col">시장</th><th scope="col" class="number">현재가</th><th scope="col"><span class="sr-only">관리</span></th></tr></thead><tbody>
-{% for stock in stocks %}<tr data-symbol="{{ stock.symbol }}"><th scope="row"><a class="match-select" href="/stocks/{{ stock.symbol|urlencode }}"><strong>{{ stock.name }}</strong><span>{{ stock.symbol }}</span></a></th><td>{{ stock.market }}</td><td class="number" data-price>-</td><td class="number"><button type="button" class="secondary" data-remove aria-label="{{ stock.name }} 관심종목에서 제거">제거</button></td></tr>
-{% endfor %}</tbody></table></div></section>
+{% set metrics = [('target_gap','목표가'),('rsi','RSI'),('per','PER'),('high52_gap','고점 대비'),('return_1m','1개월'),('growth','성장성')] %}
+<div id="watchlist-table" {% if not stocks %}hidden{% endif %}>
+<div class="watch-sort"><label for="watch-sort">정렬</label>
+<select id="watch-sort"><option value="">관심종목 순서</option><option value="change">등락률</option>
+{% for key,label in metrics %}<option value="{{ key }}">{{ '목표가 대비' if key == 'target_gap' else label }}</option>{% endfor %}
+</select><button type="button" class="secondary" id="watch-order">높은 순</button></div>
+<table class="matches-table watchlist"><thead><tr>
+<th scope="col">종목</th><th scope="col">차트</th>
+{% for key,label in [('change','현재가 / 등락률')] + metrics %}<th class="number" scope="col" data-sort="{{ key }}" aria-sort="none"><button class="sort-button" type="button">{{ label }}</button></th>{% endfor %}
+<th scope="col"><span class="sr-only">관리</span></th></tr></thead><tbody id="watch-rows">
+{% for stock in stocks %}
+<tr data-symbol="{{ stock.symbol }}">
+<th scope="row"><a class="match-select" href="/stocks/{{ stock.symbol|urlencode }}"><strong>{{ stock.name }}</strong><span>{{ stock.symbol }} {{ stock.market }}</span></a><span data-cell="memo"></span></th>
+<td data-spark></td>
+<td class="number watch-price"><span class="sr-only">현재가</span><strong data-cell="price">-</strong><span class="sr-only">등락률</span><span data-cell="change">-</span></td>
+{% for key,label in metrics %}<td class="number watch-metric"><span class="watch-label">{{ label }}</span><span data-cell="{{ 'target' if key == 'target_gap' else key }}">-</span></td>{% endfor %}
+<td class="watch-actions"><button type="button" class="secondary" data-edit aria-label="{{ stock.name }} 편집" disabled>편집</button></td></tr>
+{% endfor %}</tbody></table></div>
+<p id="watchlist-status" class="field-hint" role="status"></p></section>
 {% endblock %}
-{% block scripts %}<script src="/static/stocks.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/stocks.js?v=4"></script>{% endblock %}

@@ -1,0 +1,83 @@
+const assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs');
+class Node {
+  constructor() {
+    this.children = []; this.attrs = {}; this.dataset = {}; this.events = {}; this.nodes = {};
+  }
+  querySelector(key) { return this.nodes[key] ??= new Node(); }
+  setAttribute(key, value) { this.attrs[key] = value; }
+  addEventListener(key, callback) { this.events[key] = callback; }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; }
+  after(node) { this.next = node; }
+  remove() { this.removed = true; }
+  focus() { document.activeElement = this; }
+  fire(key, props = {}) { return this.events[key]({ preventDefault() {}, ...props }); }
+}
+const document = new Node(), rows = [new Node(), new Node(), new Node()], head = new Node();
+head.dataset.sort = 'per';
+const changeHead = new Node(), targetHead = new Node();
+changeHead.dataset.sort = 'change'; targetHead.dataset.sort = 'target_gap';
+document.visibilityState = 'visible';
+document.createElement = document.createElementNS = () => new Node();
+document.getElementById = id => document.querySelector(id);
+document.querySelectorAll = key => key === '[data-sort]' ? [head, changeHead, targetHead] : rows;
+const stocks = rows.map((row, i) => {
+  row.dataset.symbol = 'ABC'[i];
+  return { symbol: row.dataset.symbol, price: 110 + i, change: .1 + i, previous_close: 100, target: 120,
+    high52_gap: -.15, per: [null, 12, 20][i], memo: '', spark: i ? [12,10] : [10,11,12] };
+});
+let tick, url, saved, removed, calls = 0;
+const context = { document, URLSearchParams, location: { search: '', pathname: '/stocks' },
+  history: { replaceState(a,b,value) { url = value; } },
+  setInterval(fn, delay) { assert.equal(delay,15000); tick = fn; return 1; },
+  clearInterval() { tick = null; },
+  async fetch(path, options) {
+    let data = { stocks, session:'2026-12-11' };
+    if (options.method === 'DELETE') removed = path;
+    if (path.endsWith('/note')) saved = data = JSON.parse(options.body);
+    if (path.startsWith('/api/quotes')) { calls++; data = { quotes: { A:{price:90} } }; }
+    return {ok:true, json:async () => data};
+  }
+};
+vm.runInNewContext(fs.readFileSync('web/static/stocks.js','utf8'), context);
+const cell = key => rows[0].querySelector('[data-cell=' + key + ']');
+const settle = () => new Promise(resolve => setImmediate(resolve));
+(async () => {
+  await settle();
+  assert.equal(cell('change').textContent,'+10.0%');
+  assert.match(cell('change').className,/positive/);
+  assert.match(cell('high52_gap').className,/negative/);
+  assert.equal(cell('per').textContent,'-');
+  assert.equal(cell('memo').textContent, '');
+  assert.equal(cell('memo').hidden, true);
+  const line = i => rows[i].querySelector('[data-spark]').children[0].children[0].attrs;
+  assert.equal(line(0).points,'1,26 48,14 95,2');
+  assert.equal(line(0).stroke,'#f04452'); assert.equal(line(1).stroke,'#3182f6');
+  const order = () => document.getElementById('watch-rows').children.slice(-3).map(row => row.dataset.symbol).join('');
+  head.querySelector('button').fire('click'); assert.equal(order(),'CBA'); assert.equal(url,'?sort=per&order=desc');
+  head.querySelector('button').fire('click'); assert.equal(order(),'BCA');
+  const select = document.getElementById('watch-sort'), toggle = document.getElementById('watch-order');
+  assert.equal(select.value, 'per'); assert.equal(toggle.textContent, '낮은 순');
+  select.value = 'change'; select.fire('change');
+  assert.equal(changeHead.attrs['aria-sort'], 'descending'); assert.equal(order(), 'CBA');
+  toggle.fire('click'); assert.equal(url, '?sort=change&order=asc'); assert.equal(order(), 'ABC');
+  select.value = 'target_gap'; select.fire('change'); assert.equal(order(), 'CBA');
+  select.value = ''; select.fire('change'); assert.equal(order(), 'ABC'); assert.equal(url, '/stocks');
+  assert.equal(cell('price').textContent, '$110.00');
+  assert.equal(cell('target').children.at(-1).textContent, '-8.3%');
+  const button = rows[0].querySelector('[data-edit]');
+  function edit() { button.fire('click'); return rows[0].next.children[0].children[0]; }
+  edit().fire('keydown',{key:'Escape'}); assert.equal(document.activeElement,button);
+  edit().children[3].fire('click'); assert.ok(rows[0].next.removed);
+  const form = edit(); form.children[0].value = '99'; form.children[1].value = '새 메모';
+  await form.fire('submit'); assert.deepEqual(saved,{target:99,memo:'새 메모'});
+  assert.equal(cell('memo').title,'새 메모');
+  assert.equal(cell('memo').hidden, false);
+  await tick(); assert.equal(cell('change').textContent,'-10.0%');
+  document.visibilityState = 'hidden'; document.fire('visibilitychange'); assert.equal(tick,null);
+  document.visibilityState = 'visible'; document.fire('visibilitychange'); await settle();
+  assert.equal(calls,2); assert.ok(tick);
+  const remove = edit().children[4];
+  assert.equal(remove.textContent, '관심종목에서 제거');
+  await remove.fire('click'); assert.equal(removed, '/api/watchlist/A'); assert.ok(rows[0].removed);
+})().catch(error => { console.error(error); process.exitCode = 1; });

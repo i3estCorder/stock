@@ -1,4 +1,5 @@
 """Stock search, detail and watchlist pages."""
+from concurrent.futures import ThreadPoolExecutor, wait
 import datetime as dt
 import json
 import math
@@ -73,34 +74,188 @@ def quotes(symbols):
 
 def read_watchlist():
     try:
-        return [s for s in json.loads(WATCHLIST.read_text())['symbols'] if isinstance(s, str)]
+        data = json.loads(WATCHLIST.read_text())
+        symbols, notes = data['symbols'], data.get('notes', {})
+        if not isinstance(symbols, list) or not isinstance(notes, dict):
+            raise ValueError
+        if any(not isinstance(s, str) or not re.fullmatch(r'[A-Z0-9.\-]{1,30}', s) for s in symbols):
+            raise ValueError
+        for note in notes.values():
+            if not isinstance(note, dict) or not isinstance(note.get('memo', ''), str):
+                raise ValueError
+            target = note.get('target')
+            if target is not None and (type(target) not in (int, float) or not 0 < target < 1e7):
+                raise ValueError
+        return symbols, notes
     except FileNotFoundError:
-        return []
+        return [], {}
+    except (OSError, ValueError, KeyError, TypeError):
+        raise HTTPException(500, 'data/watchlist.json을 읽지 못해 변경하지 않았습니다. 파일을 확인해 주세요.') from None
 
 
-def change_watchlist(symbol, add):
+def change_watchlist(symbol, add=None, note=None):
     with WATCHLIST_LOCK:
-        try:
-            symbols = [s for s in read_watchlist() if s != symbol]
-        except (OSError, ValueError, KeyError, TypeError):
-            # Never overwrite a file that could not be read.
-            raise HTTPException(500, 'data/watchlist.json을 읽지 못해 변경하지 않았습니다. 파일을 확인해 주세요.') from None
-        if add:
-            if len(symbols) >= WATCHLIST_LIMIT:
-                raise HTTPException(409, f'관심종목은 {WATCHLIST_LIMIT}개까지 저장할 수 있습니다.')
-            symbols.append(symbol)
+        symbols, notes = read_watchlist()
+        if note is not None:
+            if symbol not in symbols:
+                raise HTTPException(404, '관심종목에 없는 종목입니다.')
+            if note['target'] is None and not note['memo']:
+                notes.pop(symbol, None)
+            else:
+                notes[symbol] = note
+        else:
+            symbols = [s for s in symbols if s != symbol]
+            if add:
+                if len(symbols) >= WATCHLIST_LIMIT:
+                    raise HTTPException(409, f'관심종목은 {WATCHLIST_LIMIT}개까지 저장할 수 있습니다.')
+                symbols.append(symbol)
+            else:
+                notes.pop(symbol, None)
         WATCHLIST.parent.mkdir(parents=True, exist_ok=True)
         temp = WATCHLIST.with_suffix('.tmp')
-        temp.write_text(json.dumps(dict(symbols=symbols)))
+        temp.write_text(json.dumps(dict(symbols=symbols, notes=notes), ensure_ascii=False, allow_nan=False))
         temp.replace(WATCHLIST)
         return symbols
 
 
 def watched():
     try:
-        return read_watchlist()
-    except (OSError, ValueError, KeyError, TypeError):
+        return read_watchlist()[0]
+    except HTTPException:
         return []
+
+
+DASHBOARD_IO = ThreadPoolExecutor(max_workers=4)
+TECH_WORKER = ThreadPoolExecutor(max_workers=1)
+TECH_LOCK = threading.Lock()
+TECH_PACE = screener.pacer()
+TECH_FAILURES = {}
+TECH_JOBS = {}
+
+
+def dashboard_cache(symbol, session):
+    metrics = screener.cached_technicals(symbol, session, exact=True)
+    if metrics and screener.cached_closes(symbol):
+        return metrics
+    return None
+
+
+def fetch_missing(symbol, session):
+    try:
+        if dashboard_cache(symbol, session) is None:
+            data = screener.fetch_technicals(symbol, session, TECH_PACE)
+            if not data.get('technical_date') or not screener.cached_closes(symbol):
+                raise ValueError('일봉 자료가 없습니다.')
+    except (OSError, ValueError, KeyError, TypeError):
+        with TECH_LOCK:
+            TECH_FAILURES[symbol] = session
+
+
+def dashboard_metrics(symbols, session, deadline):
+    jobs, metrics = {}, {}
+    for symbol in symbols:
+        with TECH_LOCK:
+            metrics[symbol] = dashboard_cache(symbol, session)
+            if metrics[symbol] is not None or TECH_FAILURES.get(symbol) == session or len(jobs) >= 5:
+                continue
+            key = (symbol, session)
+            if key not in TECH_JOBS:
+                TECH_JOBS[key] = TECH_WORKER.submit(fetch_missing, symbol, session)
+            jobs[symbol] = TECH_JOBS[key]
+    wait(jobs.values(), timeout=max(0, deadline-time.monotonic()))
+    with TECH_LOCK:
+        for symbol in jobs:
+            metrics[symbol] = dashboard_cache(symbol, session)
+        pending = {s for s in symbols if metrics[s] is None and TECH_FAILURES.get(s) != session}
+        for key in list(TECH_JOBS):
+            if TECH_JOBS[key].done():
+                del TECH_JOBS[key]
+    return metrics, pending
+
+
+def previous_close(closes, stamp):
+    if not stamp:
+        return None
+    try:
+        date = toss.timestamp(stamp).astimezone(NEW_YORK).date().isoformat()
+    except (ValueError, AttributeError, TypeError):
+        return None
+    return next((price for end, price in reversed(closes) if end < date), None)
+
+
+def dashboard_names(symbols):
+    names = {}
+    for symbol in symbols:
+        try:
+            names[symbol] = resolve(symbol) or {}
+        except (OSError, ValueError, KeyError, TypeError):
+            break
+    return names
+
+
+@router.get('/api/watchlist/dashboard')
+def dashboard():
+    deadline = time.monotonic()+19
+    symbols, notes = read_watchlist()
+    snapshot = screener.read() or {}
+    members = {item['symbol']: item for item in snapshot.get('stocks', [])}
+    result = dict(updated=snapshot.get('updated'), session=snapshot.get('requested_session'), stocks=[])
+    if not symbols:
+        return JSONResponse(result, headers=NO_STORE)
+    names_job = DASHBOARD_IO.submit(dashboard_names, symbols)
+    quote_job = DASHBOARD_IO.submit(quotes, symbols)
+    metrics, pending = dashboard_metrics(symbols, last_session(), deadline)
+    wait([names_job, quote_job], timeout=max(0, deadline-time.monotonic()))
+    names = names_job.result() if names_job.done() else {}
+    try:
+        live = quote_job.result() if quote_job.done() else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        live = {}
+    if len(live) < len(symbols):
+        result['quote_error'] = '현재가를 가져오지 못했습니다.'
+    for symbol in symbols:
+        stock = names.get(symbol, {})
+        quote = live.get(symbol, {})
+        price, stamp = screener.finite(quote.get('price')), quote.get('time')
+        closes = screener.cached_closes(symbol) if metrics.get(symbol) else []
+        previous = previous_close(closes, stamp)
+        saved = notes.get(symbol, {})
+        target = saved.get('target')
+        data = dict(members.get(symbol, {}))
+        technical = metrics.get(symbol) or {}
+        for key in ('rsi', 'high52_gap', 'return_1m', 'technical_date'):
+            if data.get(key) is None:
+                data[key] = technical.get(key)
+        reason = data.get('financials_note')
+        if symbol in pending:
+            reason = '일봉 수집 대기 중입니다.'
+        elif not closes:
+            reason = reason or '일봉 자료가 없습니다.'
+        fields = {key: data.get(key) for key in ('per', 'rsi', 'high52_gap', 'return_1m', 'growth',
+                                                  'market_cap', 'sector', 'technical_date')}
+        result['stocks'].append(dict(symbol=symbol, name=stock.get('name', symbol), market=stock.get('market', ''),
+            price=price, quote_time=stamp, previous_close=previous, spark=[v for _, v in closes[-63:]],
+            change=price/previous-1 if price is not None and previous else None,
+            target=target, memo=saved.get('memo', ''), target_gap=price/target-1 if price is not None and target else None,
+            in_screener=symbol in members, note=reason, pending=symbol in pending, **fields))
+    return JSONResponse(result, headers=NO_STORE)
+
+
+@router.put('/api/watchlist/{symbol}/note')
+async def save_note(request: Request, symbol: str):
+    same_origin(request)
+    try:
+        body = await request.json()
+        target, memo = body['target'], body['memo']
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(400, '목표가와 메모를 확인해 주세요.') from None
+    if target is not None and (type(target) not in (int, float) or not 0 < target < 1e7):
+        raise HTTPException(400, '목표가는 0보다 크고 1천만 달러 미만이어야 합니다.')
+    if not isinstance(memo, str) or len(memo.strip()) > 200 or any(unicodedata.category(c).startswith('C') for c in memo):
+        raise HTTPException(400, '메모는 줄바꿈 없이 200자 이내로 입력해 주세요.')
+    note = dict(target=target, memo=memo.strip())
+    change_watchlist(symbol.upper(), note=note)
+    return note
 
 
 # ---------- saved screener conditions ----------
