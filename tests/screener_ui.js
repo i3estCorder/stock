@@ -17,7 +17,7 @@ class Node {
   querySelectorAll(selector) { return this.children.flatMap(node => [node, ...node.querySelectorAll(selector)]).filter(node => selector === '[data-column]' && node.dataset.column); }
 }
 const ids = {}, inputs = [], fields = [], tabs = [], selects = {};
-for (const id of ['compare-bar','compare-go','compare-clear','compare-count','screener-form', 'screener-body', 'screener-status', 'screener-progress', 'refresh-button', 'screener-headers', 'screener-active', 'screener-presets', 'screener-count', 'screener-excluded', 'screener-results', 'screener-definitions', 'saved-list', 'save-condition', 'save-form', 'save-name', 'save-cancel', 'saved-message']) ids[id] = new Node();
+for (const id of ['compare-bar','compare-go','compare-clear','compare-count','screener-form', 'screener-body', 'screener-status', 'screener-progress', 'refresh-button', 'screener-headers', 'screener-active', 'screener-presets', 'screener-count', 'screener-excluded', 'screener-results', 'screener-definitions', 'saved-list', 'save-condition', 'save-form', 'save-name', 'save-cancel', 'saved-message', 'saved-changes']) ids[id] = new Node();
 ids['save-form'].hidden = true;
 ids['screener-definitions'].textContent = JSON.stringify(definitions);
 for (const key of ['index', 'sector', 'industry']) selects[key] = new Node('select');
@@ -40,8 +40,9 @@ Object.assign(baseStock, { per: 10, roe: .2, fcf_yield: .1, operating_margin: .2
 const otherStock = { ...baseStock, symbol: 'B', name: 'B', per: null, financials_note: '연간 보고서가 없습니다.' };
 const state = () => ({ running: phase < 2, stage: phase === 0 ? 'financials' : 'prices', updated: phase ? '2026-12-12T01:00:00Z' : null, done: phase, total: 2 });
 const endpoint = '/api/screener/conditions', writes = [];
-let accepted = true, items = [], failGet = true;
+let accepted = true, items = [], failGet = true, changeData = null;
 const fetch = async (url, options) => {
+  if (url.startsWith(endpoint + '/changes')) return { ok: true, json: async () => changeData || ({ session: '2026-12-11', previous_session: null, message: '비교할 이전 거래일 기록이 아직 없습니다.', conditions: [] }) };
   if (url.startsWith(endpoint)) {
     if (!options.method && failGet) return { ok: false, json: async () => ({ detail: '읽기 실패' }) };
     if (options.method === 'PUT') {
@@ -200,5 +201,23 @@ function preset(index) { ids['screener-presets'].children[index].dispatch('click
   ids['screener-presets'].replaceChildren();
   vm.runInNewContext(fs.readFileSync('web/static/screener.js', 'utf8'), context); await settle();
   assert.equal(list.children[0].children[0].textContent, title); assert.equal(pressed(), 'true');
+  // Without a previous day the panel explains why nothing is compared yet.
+  assert.equal(ids['saved-changes'].hidden, false); assert.match(ids['saved-changes'].textContent, /이전 거래일 기록이 아직 없습니다/);
+  // Entries and exits between two archived days.
+  changeData = { session: '2026-12-12', previous_session: '2026-12-11', conditions: [{ name: title, query: items[0].query, count: 3,
+    entered: [{ symbol: 'NEW', name: '신규', first_seen: false, passed: [{ key: 'per', bound: 'max', limit: 15, value: 16.5, missing: false }] }],
+    exited: [{ symbol: 'OUT', name: '이탈', kind: 'condition', reason: null, failed: [{ key: 'per', bound: 'max', limit: 15, value: 18, missing: false }] },
+             { symbol: 'GONE', name: '누락', kind: 'missing', reason: '오늘 수집 결과에 없습니다.', failed: [] }],
+    streaks: { A: { days: 4, since: '2026-12-08', capped: false } } }] };
+  ids['screener-presets'].replaceChildren();
+  vm.runInNewContext(fs.readFileSync('web/static/screener.js', 'utf8'), context); await settle();
+  const button = list.children[0].children[0];
+  assert.match(button.textContent, /\+1 -2$/); assert.equal(button.children.at(-1).getAttribute('aria-label'), ', 신규 편입 1개, 이탈 2개');
+  const panel = ids['saved-changes'].textContent;
+  assert.match(panel, /2026-12-11 대비 2026-12-12: 조건에 맞는 종목 3개, 신규 편입 1개, 조건 이탈 1개, 계속 유지 2개/);
+  assert.match(panel, /전날 미충족: PER 16\.5배 \(최대 15\.0배\)/); assert.match(panel, /PER 18\.0배 \(최대 15\.0배\)/);
+  assert.match(panel, /자료 문제로 빠짐 1개.*오늘 수집 결과에 없습니다/);
+  // Leaving the saved condition hides the panel.
+  button.dispatch('click'); assert.equal(ids['saved-changes'].hidden, true);
   console.log('Screen state checks passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

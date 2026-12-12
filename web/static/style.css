@@ -280,3 +280,10 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 .compare-table small{display:block;color:var(--muted)}
 .compare-table .best{background:#e9f7ee;font-weight:700}
 #compare-chips button,#compare-peers button,#compare-status{overflow-wrap:anywhere;max-width:100%}
+
+.saved-badge{font-size:12px;font-weight:600;margin-left:2px}
+.saved-changes{margin:12px 0;padding:14px 16px;border:1px solid #dde4ee;border-radius:8px;background:#fff}
+.saved-changes h2{font-size:16px;margin:0 0 6px}.saved-changes h3{font-size:14px;margin:12px 0 6px}
+.saved-changes ul{list-style:none;margin:0;padding:0}.saved-changes li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:4px 0;border-top:1px solid #eef2f7}
+.saved-changes li .match-select{display:inline-flex;gap:6px;align-items:baseline}.saved-changes li>span{overflow-wrap:anywhere}
+.new-badge{margin-left:6px;padding:1px 6px;border-radius:4px;background:#fdecee;color:#d22c3c;font-size:11px;font-weight:600}

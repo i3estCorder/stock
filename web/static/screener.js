@@ -11,7 +11,8 @@
   const savedList = document.getElementById('saved-list'), message = document.getElementById('saved-message');
   const saveButton = document.getElementById('save-condition'), saveForm = document.getElementById('save-form');
   const nameInput = document.getElementById('save-name'), endpoint = '/api/screener/conditions';
-  let saved = [], saving = false;
+  const changePanel = document.getElementById('saved-changes');
+  let saved = [], saving = false, changes = null;
   const selects = Object.fromEntries(['index', 'sector', 'industry'].map(key => [key, form.querySelector(`select[name=${key}]`)]));
   const ascending = new Set(['per', 'pbr', 'psr', 'debt_ratio', 'rsi', 'volatility', 'payout_ratio']);
   const presets = [
@@ -110,6 +111,14 @@
     const pairs = saved.map(item => {
       const pair = element('span', undefined, 'saved-pair'), button = element('button', item.name);
       const pressed = canonical(item.query) === current, remove = element('button', '삭제', 'secondary');
+      const change = changeFor(item);
+      if (change && changes.previous_session && (change.entered.length || change.exited.length)) {
+        const parts = [], spoken = [];
+        if (change.entered.length) { parts.push('+' + change.entered.length); spoken.push('신규 편입 ' + change.entered.length + '개'); }
+        if (change.exited.length) { parts.push('-' + change.exited.length); spoken.push('이탈 ' + change.exited.length + '개'); }
+        const badge = element('span', ' ' + parts.join(' '), 'saved-badge'); badge.setAttribute('aria-label', ', ' + spoken.join(', '));
+        button.append(badge);
+      }
       button.type = remove.type = 'button'; button.setAttribute('aria-pressed', String(pressed));
       button.addEventListener('click', () => {
         const state = pressed ? { ...parse(''), group, sort, descending } : parse('?' + item.query);
@@ -121,12 +130,58 @@
         if (!confirm(item.name + ' 조건을 삭제할까요?')) return;
         try {
           saved = (await request(endpoint + '?name=' + encodeURIComponent(item.name), { method: 'DELETE' })).conditions;
-          drawSaved(); message.textContent = item.name + ' 조건을 삭제했습니다.';
+          drawSaved(); loadChanges(); message.textContent = item.name + ' 조건을 삭제했습니다.';
         } catch (error) { message.textContent = error.message; }
       });
       pair.append(button, remove); return pair;
     });
     savedList.replaceChildren(...(pairs.length ? pairs : [element('span', '저장한 조건이 없습니다.', 'muted')]));
+    drawChanges();
+  }
+  function changeFor(item) { return changes?.conditions.find(entry => entry.name === item.name && entry.query === item.query) || null; }
+  function activeChange() {
+    const current = serialize(), item = saved.find(entry => canonical(entry.query) === current);
+    return item ? { item, change: changeFor(item) } : null;
+  }
+  function describe(entry) {
+    if (entry.key === 'index') return `${entry.limit === 'SP500' ? 'S&P 500' : '나스닥 100'} 편입 종목 아님`;
+    if (entry.key === 'sector' || entry.key === 'industry') return `${entry.key === 'sector' ? '섹터' : '세부 산업'} ${entry.value || '-'} (조건 ${entry.limit})`;
+    const label = fields[entry.key].label;
+    if (entry.missing) return `${label} 자료 없음`;
+    return `${label} ${stockFields.format(fields, entry.key, entry.value)} (${entry.bound === 'min' ? '최소' : '최대'} ${stockFields.format(fields, entry.key, entry.limit)})`;
+  }
+  function stockLink(entry) {
+    const link = element('a', undefined, 'match-select'); link.href = '/stocks/' + encodeURIComponent(entry.symbol);
+    link.append(element('strong', entry.name), element('span', entry.symbol)); return link;
+  }
+  function changeList(title, entries, detail) {
+    const box = element('div', undefined, 'change-group'), list = element('ul');
+    box.append(element('h3', `${title} ${entries.length}개`));
+    for (const entry of entries) { const row = element('li'); row.append(stockLink(entry), element('span', detail(entry), 'muted')); list.append(row); }
+    if (!entries.length) list.append(element('li', '없음', 'muted'));
+    box.append(list); return box;
+  }
+  function drawChanges() {
+    const found = activeChange();
+    changePanel.hidden = !found || !changes;
+    if (changePanel.hidden) { changePanel.replaceChildren(); return; }
+    const { item, change } = found, nodes = [element('h2', item.name + ' 편입과 이탈')];
+    if (!change || !changes.previous_session) {
+      nodes.push(element('p', changes.message || '비교할 기록이 없습니다.', 'muted'));
+      changePanel.replaceChildren(...nodes); return;
+    }
+    const conditionExits = change.exited.filter(entry => entry.kind === 'condition'), missingExits = change.exited.filter(entry => entry.kind === 'missing');
+    nodes.push(element('p', `${changes.previous_session} 대비 ${changes.session}: 조건에 맞는 종목 ${change.count}개, 신규 편입 ${change.entered.length}개, 조건 이탈 ${conditionExits.length}개, 계속 유지 ${change.count - change.entered.length}개`));
+    if (changes.warning) nodes.push(element('p', changes.warning, 'muted'));
+    nodes.push(changeList('신규 편입', change.entered, entry => entry.first_seen ? '이번에 처음 수집된 종목' : '전날 미충족: ' + (entry.passed.map(describe).join(', ') || '-')));
+    nodes.push(changeList('조건 이탈', conditionExits, entry => entry.failed.map(describe).join(', ') + (entry.reason ? ' ' + entry.reason : '')));
+    if (missingExits.length) nodes.push(changeList('자료 문제로 빠짐', missingExits, entry => entry.reason + (entry.failed.length ? ' ' + entry.failed.map(describe).join(', ') : '')));
+    changePanel.replaceChildren(...nodes);
+  }
+  async function loadChanges() {
+    try { changes = await request(endpoint + '/changes'); }
+    catch { changes = null; }
+    drawSaved(); if (loaded) show();
   }
   function canSave() {
     if (fieldOrder.some(invalid)) message.textContent = '최소가 최대보다 큰 조건을 먼저 고쳐 주세요.';
@@ -154,12 +209,12 @@
     saving = true;
     try {
       saved = (await request(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, query }) })).conditions;
-      closeSave(); drawSaved(); message.textContent = name + ' 조건을 저장했습니다.';
+      closeSave(); drawSaved(); loadChanges(); message.textContent = name + ' 조건을 저장했습니다.';
     } catch (error) { message.textContent = error.message; }
     finally { saving = false; }
   });
   async function loadSaved() {
-    try { saved = (await request(endpoint)).conditions; drawSaved(); }
+    try { saved = (await request(endpoint)).conditions; drawSaved(); loadChanges(); }
     catch (error) { message.textContent = error.detail || '내 조건을 불러오지 못했습니다.'; }
   }
   function showConditions() {
@@ -225,6 +280,7 @@
     showConditions();
     const keys = groups.find(item => item.key === group).fields, rules = Object.keys(fields).filter(key => bounds(key).length && !invalid(key));
     const pool = stocks.filter(stock => !selection.index || stock.indices.includes(selection.index));
+    const active = activeChange(), tracked = active?.change ? { change: active.change, previous: Boolean(changes.previous_session) } : null;
     const found = pool.filter(stock => (!selection.sector || stock.sector === selection.sector) && (!selection.industry || stock.industry === selection.industry) && rules.every(key => {
       if (missing(stock[key])) return false;
       const factor = factors[fields[key].unit] || 1, min = values[key + '_min'], max = values[key + '_max'];
@@ -235,6 +291,9 @@
       const row = element('tr'), head = element('th'), link = element('a', undefined, 'match-select');
       if (stock.financials_note) head.title = stock.financials_note;
       head.scope = 'row'; link.href = '/stocks/' + encodeURIComponent(stock.symbol); link.append(element('strong', stock.name), element('span', stock.symbol)); head.append(compareBox(stock), link);
+      if (tracked?.previous && tracked.change.entered.some(entry => entry.symbol === stock.symbol)) link.append(element('span', '신규 편입', 'new-badge'));
+      const run = tracked?.change.streaks[stock.symbol];
+      if (run?.days) head.title = [head.title, `${run.since}부터 ${run.days}거래일${run.capped ? ' 이상' : ''} 연속 조건 충족`].filter(Boolean).join(' ');
       row.append(head, element('td', stock.sector || '-')); for (const key of keys) row.append(element('td', stockFields.format(fields, key, stock[key]), 'number')); return row;
     }));
     for (const head of headers.querySelectorAll('[data-column]')) head.setAttribute('aria-sort', head.dataset.column !== sort ? 'none' : descending ? 'descending' : 'ascending');
@@ -271,6 +330,7 @@
     try {
       const data = await request('/api/screener');
       if (data.updated !== updated) {
+        if (updated !== null) loadChanges();
         stocks = data.stocks; updated = data.updated; requestedSession = data.requested_session;
         // Pending URL selections survive until real snapshot options are available.
         loaded = updated !== null; updateSelects();

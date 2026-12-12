@@ -17,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 import fundamentals
 import screener
 import toss_api as toss
+import tracking
 import candles
 from toss_api import last_session, NEW_YORK
 from stock_search import resolve, search
@@ -433,6 +434,15 @@ def screener_api():
 @router.get('/api/screener/conditions')
 def saved_conditions():
     return JSONResponse(dict(conditions=read_conditions()), headers=NO_STORE)
+
+
+@router.get('/api/screener/conditions/changes')
+def condition_changes():
+    try:
+        result = tracking.changes(read_conditions())
+    except (OSError, ValueError) as exc:
+        raise HTTPException(500, f'편입과 이탈을 계산하지 못했습니다: {exc}', headers=NO_STORE) from None
+    return JSONResponse(result, headers=NO_STORE)
 
 
 @router.put('/api/screener/conditions')

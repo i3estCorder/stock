@@ -14,6 +14,7 @@
 <button type="submit">저장</button><button type="button" class="secondary" id="save-cancel">취소</button>
 </form>
 <p id="saved-message" class="muted" role="status"></p>
+<section id="saved-changes" class="saved-changes" aria-live="polite" hidden></section>
 </section>
 <form id="screener-form" autocomplete="off">
 <div class="screener-form screener-selects">
@@ -53,4 +54,4 @@
 <p class="muted">조건에 맞는다고 좋은 투자 대상이라는 뜻은 아닙니다. 종목을 열어 실적과 점수 근거를 함께 확인하세요.</p>
 <script type="application/json" id="screener-definitions">{{ {'groups': groups, 'fields': fields}|tojson }}</script>
 {% endblock %}
-{% block scripts %}<script src="/static/fields.js"></script><script src="/static/screener.js?v=5"></script>{% endblock %}
+{% block scripts %}<script src="/static/fields.js"></script><script src="/static/screener.js?v=6"></script>{% endblock %}
