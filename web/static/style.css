@@ -210,3 +210,11 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 .day-line{position:absolute;top:0;border-left:1px dashed #8b8b94}
 .countdown{position:absolute;padding:1px 6px;border-radius:3px;background:#3a3a44;color:#e6e6ea;font-size:11px;font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:reduce){.setting input:after{transition:none}}
+
+.screener-saved{margin:12px 0}
+.saved-pair,.save-form{display:flex;align-items:center;gap:4px;max-width:100%}
+.saved-pair button{overflow-wrap:anywhere}
+.saved-pair button.secondary{font-size:12px;padding:5px 8px;color:var(--muted);flex:none}
+.save-form{flex-wrap:wrap;gap:8px}
+.save-form input{min-width:0;max-width:100%}
+#saved-message{margin:6px 0 0}#saved-message:empty{display:none}

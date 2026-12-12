@@ -7,6 +7,10 @@
   const refresh = document.getElementById('refresh-button'), headers = document.getElementById('screener-headers');
   const tabs = [...document.querySelectorAll('[role=tab]')], inputs = [...form.querySelectorAll('input')];
   const active = document.getElementById('screener-active'), presetArea = document.getElementById('screener-presets');
+  const savedList = document.getElementById('saved-list'), message = document.getElementById('saved-message');
+  const saveButton = document.getElementById('save-condition'), saveForm = document.getElementById('save-form');
+  const nameInput = document.getElementById('save-name'), endpoint = '/api/screener/conditions';
+  let saved = [], saving = false;
   const selects = Object.fromEntries(['index', 'sector', 'industry'].map(key => [key, form.querySelector(`select[name=${key}]`)]));
   const factors = { usd_billion: 1e9, percent: .01, volume: 10000 };
   const units = { usd: '달러', usd_billion: '10억 달러', times: '배', percent: '%', points: '점', rsi: '', volume: '만 주' };
@@ -71,23 +75,38 @@
       head.append(button); headers.append(head);
     }
   }
-  function restore() {
-    const query = new URLSearchParams(location.search); values = {};
+  function parse(search) {
+    const query = new URLSearchParams(search), values = {};
     for (const key of fieldOrder) for (const bound of ['min', 'max']) {
       const name = key + '_' + bound, raw = query.get(name);
       if (raw !== null && raw.trim() && Number.isFinite(Number(raw))) values[name] = Number(raw);
     }
-    selection = { index: ['SP500', 'NASDAQ100'].includes(query.get('index')) ? query.get('index') : '', sector: query.get('sector') || '', industry: query.get('industry') || '' };
-    sort = Object.hasOwn(fields, query.get('sort')) ? query.get('sort') : 'market_cap'; descending = query.get('order') !== 'asc';
-    syncInputs(); changeGroup(groups.some(item => item.key === query.get('group')) ? query.get('group') : 'basic'); updateSelects(); show();
+    const selection = { index: ['SP500', 'NASDAQ100'].includes(query.get('index')) ? query.get('index') : '', sector: query.get('sector') || '', industry: query.get('industry') || '' };
+    const sort = Object.hasOwn(fields, query.get('sort')) ? query.get('sort') : 'market_cap', descending = query.get('order') !== 'asc';
+    const group = groups.some(item => item.key === query.get('group')) ? query.get('group') : 'basic';
+    return { values, selection, group, sort, descending };
   }
-  function remember() {
+  function apply(state) {
+    ({ values, selection, group, sort, descending } = state);
+    syncInputs(); changeGroup(group); updateSelects(); show();
+  }
+  function restore() { apply(parse(location.search)); }
+  function serialize(state = { values, selection, group, sort, descending }) {
+    const { values: ranges, selection: filters, group: tab, sort: column, descending: desc } = state;
     const query = new URLSearchParams();
-    for (const [key, value] of Object.entries(selection)) if (value) query.set(key, value);
-    if (group !== 'basic') query.set('group', group);
-    if (sort !== 'market_cap' || !descending) { query.set('sort', sort); query.set('order', descending ? 'desc' : 'asc'); }
-    for (const [key, value] of Object.entries(values)) query.set(key, value);
-    history.replaceState(null, '', query.size ? '?' + query : location.pathname);
+    for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
+    if (tab !== 'basic') query.set('group', tab);
+    if (column !== 'market_cap' || !desc) { query.set('sort', column); query.set('order', desc ? 'desc' : 'asc'); }
+    for (const key of fieldOrder) for (const bound of ['min', 'max']) {
+      const name = key + '_' + bound;
+      if (ranges[name] !== undefined) query.set(name, ranges[name]);
+    }
+    return query.toString();
+  }
+  function canonical(query) { return serialize(parse('?' + query)); }
+  function remember() {
+    const query = serialize();
+    history.replaceState(null, '', query ? '?' + query : location.pathname);
   }
   function options(select, choices, value) {
     const option = element('option', '전체'); option.value = '';
@@ -102,7 +121,65 @@
     if (!industries.includes(selection.industry)) selection.industry = '';
     options(selects.sector, sectors, selection.sector); options(selects.industry, industries, selection.industry); selects.industry.disabled = !selection.sector;
   }
+  function drawSaved() {
+    const current = serialize();
+    const pairs = saved.map(item => {
+      const pair = element('span', undefined, 'saved-pair'), button = element('button', item.name);
+      const pressed = canonical(item.query) === current, remove = element('button', '삭제', 'secondary');
+      button.type = remove.type = 'button'; button.setAttribute('aria-pressed', String(pressed));
+      button.addEventListener('click', () => {
+        const state = pressed ? { ...parse(''), group, sort, descending } : parse('?' + item.query);
+        apply(state); remember();
+        savedList.children[saved.indexOf(item)]?.children[0].focus();
+      });
+      remove.setAttribute('aria-label', item.name + ' 삭제');
+      remove.addEventListener('click', async () => {
+        if (!confirm(item.name + ' 조건을 삭제할까요?')) return;
+        try {
+          saved = (await request(endpoint + '?name=' + encodeURIComponent(item.name), { method: 'DELETE' })).conditions;
+          drawSaved(); message.textContent = item.name + ' 조건을 삭제했습니다.';
+        } catch (error) { message.textContent = error.message; }
+      });
+      pair.append(button, remove); return pair;
+    });
+    savedList.replaceChildren(...(pairs.length ? pairs : [element('span', '저장한 조건이 없습니다.', 'muted')]));
+  }
+  function canSave() {
+    if (fieldOrder.some(invalid)) message.textContent = '최소가 최대보다 큰 조건을 먼저 고쳐 주세요.';
+    else if (!Object.keys(values).length && !Object.values(selection).some(Boolean)) message.textContent = '저장할 조건이 없습니다. 조건을 먼저 입력해 주세요.';
+    else return true;
+    return false;
+  }
+  function closeSave() { saveForm.hidden = true; saveButton.hidden = false; saveButton.focus(); }
+  saveButton.addEventListener('click', () => {
+    if (!canSave()) return;
+    const query = serialize();
+    nameInput.value = saved.find(item => canonical(item.query) === query)?.name || '';
+    message.textContent = ''; saveForm.hidden = false; saveButton.hidden = true; nameInput.focus();
+  });
+  document.getElementById('save-cancel').addEventListener('click', closeSave);
+  nameInput.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeSave(); } });
+  nameInput.addEventListener('invalid', () => { message.textContent = '조건 이름을 입력해 주세요.'; });
+  saveForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (saving || !canSave()) return;
+    const name = nameInput.value.trim(), query = serialize();
+    if (!name) { message.textContent = '조건 이름을 입력해 주세요.'; return; }
+    const existing = saved.find(item => item.name === name);
+    if (existing && canonical(existing.query) !== query && !confirm('같은 이름의 조건이 있습니다. 덮어쓸까요?')) return;
+    saving = true;
+    try {
+      saved = (await request(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, query }) })).conditions;
+      closeSave(); drawSaved(); message.textContent = name + ' 조건을 저장했습니다.';
+    } catch (error) { message.textContent = error.message; }
+    finally { saving = false; }
+  });
+  async function loadSaved() {
+    try { saved = (await request(endpoint)).conditions; drawSaved(); }
+    catch (error) { message.textContent = error.detail || '내 조건을 불러오지 못했습니다.'; }
+  }
   function showConditions() {
+    drawSaved();
     for (const tab of tabs) {
       const item = groups.find(item => item.key === tab.dataset.group), count = item.fields.filter(key => bounds(key).length && !invalid(key)).length;
       tab.textContent = item.label + (count ? ' ' + count : '');
@@ -173,7 +250,7 @@
   }
   async function request(url, options) {
     const response = await fetch(url, { cache: 'no-store', ...options }), data = await response.json();
-    if (!response.ok) throw new Error(data.detail || '데이터를 가져오지 못했습니다.'); return data;
+    if (!response.ok) throw Object.assign(new Error(data.detail || '데이터를 가져오지 못했습니다.'), { detail: data.detail }); return data;
   }
   async function load() {
     clearTimeout(timer); timer = null;
@@ -235,5 +312,5 @@
     try { await request('/api/screener/refresh', { method: 'POST' }); await load(); }
     catch (error) { status.textContent = error.message; refresh.disabled = false; }
   });
-  addEventListener('popstate', restore); restore(); load();
+  addEventListener('popstate', restore); restore(); loadSaved(); load();
 })();

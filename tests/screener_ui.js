@@ -17,7 +17,8 @@ class Node {
   querySelectorAll(selector) { return this.children.flatMap(node => [node, ...node.querySelectorAll(selector)]).filter(node => selector === '[data-column]' && node.dataset.column); }
 }
 const ids = {}, inputs = [], fields = [], tabs = [], selects = {};
-for (const id of ['screener-form', 'screener-body', 'screener-status', 'screener-progress', 'refresh-button', 'screener-headers', 'screener-active', 'screener-presets', 'screener-count', 'screener-excluded', 'screener-results', 'screener-definitions']) ids[id] = new Node();
+for (const id of ['screener-form', 'screener-body', 'screener-status', 'screener-progress', 'refresh-button', 'screener-headers', 'screener-active', 'screener-presets', 'screener-count', 'screener-excluded', 'screener-results', 'screener-definitions', 'saved-list', 'save-condition', 'save-form', 'save-name', 'save-cancel', 'saved-message']) ids[id] = new Node();
+ids['save-form'].hidden = true;
 ids['screener-definitions'].textContent = JSON.stringify(definitions);
 for (const key of ['index', 'sector', 'industry']) selects[key] = new Node('select');
 for (const group of definitions.groups) {
@@ -38,8 +39,23 @@ for (const key of Object.keys(definitions.fields)) baseStock[key] = 1;
 Object.assign(baseStock, { per: 10, roe: .2, fcf_yield: .1, operating_margin: .2, market_cap: 2e10 });
 const otherStock = { ...baseStock, symbol: 'B', name: 'B', per: null };
 const state = () => ({ running: phase < 2, stage: phase === 0 ? 'financials' : 'prices', updated: phase ? '2026-12-12T01:00:00Z' : null, done: phase, total: 2 });
-const fetch = async url => ({ ok: true, json: async () => url.endsWith('/status') ? state() : ({ updated: state().updated, stocks: phase ? [baseStock, otherStock] : [], requested_session: '2026-12-11', without_financials: [], failed: [], price_failed: [], status: state() }) });
-const context = { document, location, URLSearchParams, fetch, console,
+const endpoint = '/api/screener/conditions', writes = [];
+let accepted = true, items = [], failGet = true;
+const fetch = async (url, options) => {
+  if (url.startsWith(endpoint)) {
+    if (!options.method && failGet) return { ok: false, json: async () => ({ detail: '읽기 실패' }) };
+    if (options.method === 'PUT') {
+      const item = JSON.parse(options.body); writes.push([url, options]);
+      items = [...items.filter(old => old.name !== item.name), item];
+    }
+    if (options.method === 'DELETE') {
+      writes.push([url, options]); items = items.filter(item => item.name !== new URLSearchParams(url.split('?')[1]).get('name'));
+    }
+    return { ok: true, json: async () => ({ conditions: items }) };
+  }
+  return ({ ok: true, json: async () => url.endsWith('/status') ? state() : ({ updated: state().updated, stocks: phase ? [baseStock, otherStock] : [], requested_session: '2026-12-11', without_financials: [], failed: [], price_failed: [], status: state() }) });
+};
+const context = { document, location, URLSearchParams, fetch, console, confirm: () => accepted,
   history: { replaceState(a, b, url) { location.search = url.startsWith('?') ? url : ''; } },
   setTimeout(callback) { timers.push(callback); return timers.length; }, clearTimeout() {},
   addEventListener(key, callback) { globalListeners[key] = callback; } };
@@ -53,6 +69,7 @@ function tab(key) { return tabs.find(tab => tab.dataset.group === key); }
 function preset(index) { ids['screener-presets'].children[index].dispatch('click'); }
 (async () => {
   await settle();
+  assert.equal(ids['saved-message'].textContent, '읽기 실패');
   const input = edit('per_max', '12');
   assert.equal(query().get('sector'), '정보기술'); assert.equal(query().get('industry'), 'Software');
   assert.equal(query().has('rsi_min'), false); assert.equal(query().has('unknown'), false);
@@ -127,5 +144,43 @@ function preset(index) { ids['screener-presets'].children[index].dispatch('click
   const payoutHead = ids['screener-headers'].children.find(node => node.dataset.column === 'payout_ratio');
   payoutHead.children[0].dispatch('click'); assert.equal(payoutHead.getAttribute('aria-sort'), 'ascending');
   tab('growth').dispatch('click'); assert.equal(cell('eps'), '$5.30');
+  clear();
+  const save = ids['save-condition'], form = ids['save-form'], name = ids['save-name'], list = ids['saved-list'];
+  save.dispatch('click'); assert.equal(form.hidden, true); assert.match(ids['saved-message'].textContent, /조건을 먼저 입력/);
+  edit('roe_min', '30'); edit('roe_max', '10'); save.dispatch('click');
+  assert.equal(form.hidden, true); assert.match(ids['saved-message'].textContent, /먼저 고쳐/);
+  clear(); preset(0);
+  selects.index.value = 'NASDAQ100'; selects.index.dispatch('change');
+  selects.sector.value = '정보기술'; selects.sector.dispatch('change');
+  selects.industry.value = 'Software'; selects.industry.dispatch('change');
+  const title = '기술 & 배당', stored = location.search.slice(1), savedGroup = query().get('group') || 'basic';
+  save.dispatch('click'); assert.equal(document.activeElement, name); name.value = ' ' + title + ' ';
+  form.dispatch('submit'); await settle();
+  assert.deepEqual(JSON.parse(writes[0][1].body), { name: title, query: stored });
+  const pressed = () => list.children[0].children[0].getAttribute('aria-pressed');
+  assert.equal(pressed(), 'true'); assert.equal(form.hidden, true);
+  for (const key of ['price_min', 'pbr_max']) {
+    edit(key, '3'); save.dispatch('click'); name.value = key; form.dispatch('submit'); await settle();
+    assert.equal(JSON.parse(writes.at(-1)[1].body).query, location.search.slice(1));
+  }
+  clear(); tab('technical').dispatch('click'); list.children[0].children[0].dispatch('click');
+  assert.equal(location.search, '?' + stored); assert.equal(pressed(), 'true');
+  assert.equal(tab(savedGroup).getAttribute('aria-selected'), 'true');
+  assert.equal(selects.industry.value, 'Software'); assert.equal(selects.index.value, 'NASDAQ100');
+  assert.equal(String(inputs.find(node => node.name === 'per_max').value), '15');
+  save.dispatch('click'); assert.equal(name.value, title); name.dispatch('keydown', { key: 'Escape' });
+  assert.equal(document.activeElement, save);
+  list.children[0].children[0].dispatch('click'); assert.equal(query().has('sector'), false); assert.equal(query().has('per_max'), false);
+  edit('price_min', '2'); save.dispatch('click'); name.value = title; accepted = false;
+  const count = writes.length; form.dispatch('submit'); await settle();
+  assert.equal(form.hidden, false); assert.equal(writes.length, count); ids['save-cancel'].dispatch('click');
+  list.children[0].children[1].dispatch('click'); await settle(); assert.equal(writes.length, count);
+  accepted = true; list.children[0].children[1].dispatch('click'); await settle();
+  assert.equal(writes.at(-1)[0], endpoint + '?name=' + encodeURIComponent(title)); assert.equal(writes.at(-1)[1].method, 'DELETE');
+  // Reload with a saved query containing a retired field.
+  items = [{ name: title, query: stored + '&retired_min=2' }]; location.search = '?' + stored; failGet = false;
+  ids['screener-presets'].replaceChildren();
+  vm.runInNewContext(fs.readFileSync('web/static/screener.js', 'utf8'), context); await settle();
+  assert.equal(list.children[0].children[0].textContent, title); assert.equal(pressed(), 'true');
   console.log('Screen state checks passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

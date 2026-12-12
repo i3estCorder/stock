@@ -13,7 +13,8 @@ class StockTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         self.path=Path(self.tmp.name)/'data'/'watchlist.json'
-        self.settings=[patch.object(stocks,'WATCHLIST',self.path),patch.object(stocks,'QUOTES',{}),
+        self.settings=[patch.object(stocks,'WATCHLIST',self.path),
+                       patch.object(stocks,'CONDITIONS',self.path.with_name('screener_conditions.json')),patch.object(stocks,'QUOTES',{}),
                        patch.object(stocks,'resolve',side_effect=lambda s:APPLE if s.upper()=='AAPL' else None),
                        patch.object(stocks.toss,'token',return_value='test')]
         for setting in self.settings:setting.start()
@@ -48,6 +49,50 @@ class StockTests(unittest.TestCase):
         self.assertEqual(self.client.put('/api/watchlist/AAPL').status_code,500)
         self.assertEqual(self.path.read_text(),'broken')
         self.assertEqual(self.client.get('/stocks').status_code,200)
+
+    def test_conditions_crud(self):
+        url = '/api/screener/conditions'
+        self.assertEqual(self.client.get(url).json(), {'conditions': []})
+        for name, query in [(' 기술 ', '?per_min=2'), ('배당', 'index=SP500'), ('기술', 'per_max=5')]:
+            response = self.client.put(url, json=dict(name=name, query=query))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['cache-control'], 'no-store')
+        items = [dict(name='기술', query='per_max=5'), dict(name='배당', query='index=SP500')]
+        self.assertEqual(response.json()['conditions'], items)
+        self.assertEqual(self.client.get(url).json()['conditions'], items)
+        self.assertIn('기술', stocks.CONDITIONS.read_text(encoding='utf-8'))
+        for name in (' 기술 ', '미등록'):
+            self.assertEqual(self.client.delete(url, params=dict(name=name)).json()['conditions'], items[1:])
+
+    def test_conditions_validation(self):
+        url = '/api/screener/conditions'
+        for name in ('', 'a'*31, 'a\x01b', None):
+            self.assertEqual(self.client.put(url, json=dict(name=name, query='per_min=1')).status_code, 400)
+        for query in ('unknown=1', 'per_min=no', 'per_min=NaN', 'per_max=inf', 'index=bad', 'sort=per',
+                      'per_min=1&group=bad', 'per_min=1&sort=bad', 'per_min=1&order=bad',
+                      'sector='+'x'*101, 'x'*2001, 'per_min=1&per_min=2', None):
+            with self.subTest(query=query):
+                self.assertEqual(self.client.put(url, json=dict(name='조건', query=query)).status_code, 400)
+        for content in ('', '{', '[]', '{}'):
+            self.assertEqual(self.client.put(url, content=content).status_code, 400)
+
+    def test_conditions_limit_and_origin(self):
+        url = '/api/screener/conditions'
+        for i in range(30):
+            self.assertEqual(self.client.put(url, json=dict(name=str(i), query='per_min=1')).status_code, 200)
+        self.assertEqual(self.client.put(url, json=dict(name='30', query='per_min=1')).status_code, 409)
+        self.assertEqual(self.client.put(url, json=dict(name='0', query='per_min=2')).status_code, 200)
+        for method in ('put', 'delete'):
+            self.assertEqual(self.client.request(method, url, headers={'origin':'https://foreign.invalid'}).status_code, 403)
+
+    def test_damaged_conditions(self):
+        url = '/api/screener/conditions'
+        stocks.CONDITIONS.parent.mkdir()
+        for content in ('broken', '{"conditions":{}}'):
+            stocks.CONDITIONS.write_text(content)
+            self.assertEqual(self.client.get(url).status_code, 500)
+            self.assertEqual(self.client.put(url, json=dict(name='조건', query='per_min=1')).status_code, 500)
+            self.assertEqual(stocks.CONDITIONS.read_text(), content)
 
     def test_quotes_are_cached_and_validated(self):
         reply={'result':[dict(symbol='AAPL',lastPrice='10.5',timestamp='2026-12-11T10:00:00+09:00',currency='USD')]}

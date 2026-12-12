@@ -1,11 +1,13 @@
 """Stock search, detail and watchlist pages."""
 import datetime as dt
 import json
+import math
 from pathlib import Path
 import re
 import threading
 import time
-from urllib.parse import urlencode
+import unicodedata
+from urllib.parse import parse_qsl, urlencode
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -22,6 +24,11 @@ ROOT = Path(__file__).resolve().parents[1]
 WATCHLIST = ROOT/'data'/'watchlist.json'
 WATCHLIST_LIMIT = 50
 WATCHLIST_LOCK = threading.Lock()
+CONDITIONS = ROOT/'data'/'screener_conditions.json'
+CONDITIONS_LIMIT = 30
+CONDITION_NAME_LIMIT = 30
+CONDITION_QUERY_LIMIT = 2000
+CONDITIONS_LOCK = threading.Lock()
 QUOTE_SECONDS = 15
 NO_STORE = {'Cache-Control': 'no-store'}
 
@@ -34,7 +41,7 @@ templates = Jinja2Templates(directory=Path(__file__).parent/'templates')
 def same_origin(request):
     origin = request.headers.get('origin')
     if origin and origin.rstrip('/') != str(request.base_url).rstrip('/'):
-        raise HTTPException(403, '이 화면에서 다시 시도해 주세요.')
+        raise HTTPException(403, '이 화면에서 다시 시도해 주세요.', headers=NO_STORE)
 
 
 def find(symbol):
@@ -96,6 +103,68 @@ def watched():
         return []
 
 
+# ---------- saved screener conditions ----------
+
+def read_conditions():
+    try:
+        items = json.loads(CONDITIONS.read_text(encoding='utf-8'))['conditions']
+        if not isinstance(items, list):
+            raise ValueError
+        return [dict(name=item['name'], query=item['query']) for item in items
+                if isinstance(item, dict) and all(isinstance(item.get(k), str) for k in ('name', 'query'))]
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, KeyError, TypeError):
+        raise HTTPException(500, 'data/screener_conditions.json을 읽지 못해 변경하지 않았습니다. 파일을 확인해 주세요.', headers=NO_STORE) from None
+
+
+def change_conditions(update):
+    with CONDITIONS_LOCK:
+        items = update(read_conditions())
+        CONDITIONS.parent.mkdir(parents=True, exist_ok=True)
+        temp = CONDITIONS.with_suffix('.tmp')
+        temp.write_text(json.dumps(dict(conditions=items), ensure_ascii=False), encoding='utf-8')
+        temp.replace(CONDITIONS)
+        return items
+
+
+def condition_name(raw):
+    name = raw.strip() if isinstance(raw, str) else ''
+    if not 1 <= len(name) <= CONDITION_NAME_LIMIT or any(unicodedata.category(c).startswith('C') for c in name):
+        raise HTTPException(400, '조건 이름은 1자에서 30자 사이로 입력해 주세요.', headers=NO_STORE)
+    return name
+
+
+def condition_query(raw):
+    error = HTTPException(400, '저장할 수 없는 조건입니다.', headers=NO_STORE)
+    if not isinstance(raw, str):
+        raise error
+    query = raw.removeprefix('?')
+    if len(query) > CONDITION_QUERY_LIMIT:
+        raise error
+    options = dict(index=('SP500', 'NASDAQ100'), group={g['key'] for g in screener.GROUPS},
+                   sort=screener.FIELDS, order=('asc', 'desc'))
+    seen = set()
+    for key, value in parse_qsl(query, keep_blank_values=True, strict_parsing=False):
+        if key in seen:
+            raise error
+        seen.add(key)
+        if key.endswith(('_min', '_max')) and key[:-4] in screener.FIELDS:
+            try:
+                if not math.isfinite(float(value)):
+                    raise error
+            except ValueError:
+                raise error from None
+        elif key in ('sector', 'industry'):
+            if len(value) > 100:
+                raise error
+        elif key not in options or value not in options[key]:
+            raise error
+    if not seen.difference(('group', 'sort', 'order')):
+        raise HTTPException(400, '저장할 조건이 없습니다. 조건을 먼저 입력해 주세요.', headers=NO_STORE)
+    return query
+
+
 # ---------- routes ----------
 
 @router.get('/')
@@ -126,6 +195,42 @@ def screener_api():
     data = snapshot or dict(updated=None, complete=False, requested_session=None, stocks=[],
                             without_financials=[], failed=[], price_failed=[])
     return JSONResponse(dict(data, status=screener.status()), headers=NO_STORE)
+
+
+@router.get('/api/screener/conditions')
+def saved_conditions():
+    return JSONResponse(dict(conditions=read_conditions()), headers=NO_STORE)
+
+
+@router.put('/api/screener/conditions')
+async def save_condition(request: Request):
+    same_origin(request)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except ValueError:
+        raise HTTPException(400, '조건 이름과 내용을 확인해 주세요.', headers=NO_STORE) from None
+    name, query = condition_name(body.get('name')), condition_query(body.get('query'))
+
+    def update(items):
+        for item in items:
+            if item['name'] == name:
+                item['query'] = query
+                return items
+        if len(items) >= CONDITIONS_LIMIT:
+            raise HTTPException(409, '조건은 30개까지 저장할 수 있습니다.', headers=NO_STORE)
+        return [*items, dict(name=name, query=query)]
+
+    return JSONResponse(dict(conditions=change_conditions(update)), headers=NO_STORE)
+
+
+@router.delete('/api/screener/conditions')
+def delete_condition(request: Request, name: str = ''):
+    same_origin(request)
+    name = condition_name(name)
+    items = change_conditions(lambda items: [item for item in items if item['name'] != name])
+    return JSONResponse(dict(conditions=items), headers=NO_STORE)
 
 
 @router.get('/api/screener/status')

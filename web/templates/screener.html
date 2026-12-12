@@ -6,6 +6,15 @@
 <p class="screener-status" id="screener-status" role="status">데이터를 불러오는 중입니다.</p>
 <progress id="screener-progress" class="screener-progress" aria-label="데이터 수집 진행률" hidden></progress>
 <div id="screener-presets" class="screener-buttons" aria-label="추천 조건"></div>
+<section id="screener-saved" class="screener-saved" aria-label="내 조건">
+<div class="screener-buttons" id="saved-list"></div>
+<button type="button" class="secondary" id="save-condition">현재 조건 저장</button>
+<form id="save-form" class="save-form" hidden>
+<label for="save-name">조건 이름</label><input id="save-name" maxlength="30" autocomplete="off" required>
+<button type="submit">저장</button><button type="button" class="secondary" id="save-cancel">취소</button>
+</form>
+<p id="saved-message" class="muted" role="status"></p>
+</section>
 <form id="screener-form" autocomplete="off">
 <div class="screener-form screener-selects">
 <label>지수<select name="index"><option value="">전체</option><option value="SP500">S&amp;P 500</option><option value="NASDAQ100">나스닥 100</option></select></label>
@@ -43,4 +52,4 @@
 <p class="muted">조건에 맞는다고 좋은 투자 대상이라는 뜻은 아닙니다. 종목을 열어 실적과 점수 근거를 함께 확인하세요.</p>
 <script type="application/json" id="screener-definitions">{{ {'groups': groups, 'fields': fields}|tojson }}</script>
 {% endblock %}
-{% block scripts %}<script src="/static/screener.js?v=2"></script>{% endblock %}
+{% block scripts %}<script src="/static/screener.js?v=3"></script>{% endblock %}
