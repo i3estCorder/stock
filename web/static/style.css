@@ -344,3 +344,110 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 .value-table small{display:block;color:var(--muted);font-size:11px;font-weight:400;word-break:keep-all}
 .value-dcf{margin-top:16px;font-size:14px;word-break:keep-all}
 @media(max-width:620px){.value-summary{grid-template-columns:1fr}.value-table{font-size:12px}.value-table th,.value-table td{padding-left:6px;padding-right:6px;white-space:normal;word-break:keep-all}}
+
+/* ---------- Workbench layout (2026-12 redesign): denser type, wider canvas, fixed headers ---------- */
+:root{--paper:#f4f6f9;--ink:#14203a;--muted:#5f6c82;--line:#e2e7ef;--blue:#1f47c4;--soft:#e9eefc;--head:#eef2f8;--rail:400px}
+body{font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums}
+.topbar{position:sticky;top:0;z-index:30;height:52px;gap:40px;padding:0 28px}
+.brand{font-size:16px;gap:8px}.brand svg{width:22px;height:22px}
+.topbar nav{gap:28px}.topbar nav a{font-size:14px;border-bottom-width:2px}
+main{max-width:1560px;padding:24px 28px 56px;min-height:calc(100vh - 110px)}
+footer{max-width:1560px;padding:16px 28px}
+h1{font-size:24px;letter-spacing:-.6px;line-height:1.3}
+h2{font-size:18px;letter-spacing:-.3px}
+.page-heading{align-items:center;margin-bottom:16px}
+.page-heading p{margin-top:2px;font-size:14px}
+.title-sub{font-size:16px;letter-spacing:0;margin-left:8px}
+.secondary{padding:7px 14px;font-size:13px}
+.back-link{font-size:13px;margin-bottom:6px}
+.stock-section{margin:0 0 32px}
+.stock-section>h2{font-size:18px}
+.stock-section>p{font-size:13px;margin-top:2px;max-width:80ch}
+.stock-section>.section-status{margin-top:8px;padding:6px 0;font-size:13px}
+.matches-table th,.matches-table td{padding:8px 12px}
+.matches-table th.plain{padding:8px 12px}
+.matches-table thead{background:var(--head)}
+.match-select{padding:8px 12px}
+.match-select strong{font-size:13px}
+/* Screener rows: name and ticker on one line on wide screens. */
+.screener-table .match-select{flex-direction:row;align-items:baseline;gap:8px;min-width:0}
+.screener-table .match-select strong{white-space:nowrap}
+.screener-table .match-select span{flex:none}
+/* Keep focused fields and anchors clear of the sticky top bar. */
+html{scroll-padding-top:68px}
+:focus{scroll-margin-top:68px}
+
+/* Screener: conditions on a sticky rail, results in their own scroll area with a fixed header row. */
+.workbench{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);gap:24px;align-items:start}
+.workbench-rail{position:sticky;top:68px;max-height:calc(100vh - 84px);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 16px 16px;scrollbar-width:thin}
+.workbench-rail .screener-buttons{margin:8px 0}
+.workbench-rail .screener-buttons button{padding:5px 10px;font-size:12px}
+.workbench-rail .screener-form{grid-template-columns:1fr;gap:8px;margin:8px 0}
+.workbench-rail .screener-selects{grid-template-columns:1fr 1fr}
+.workbench-rail .screener-selects label:first-child{grid-column:1/-1}
+.workbench-rail .screener-form label{font-size:12px}
+.workbench-rail .screener-form input,.workbench-rail .screener-form select{height:32px;margin-top:3px;padding:4px 8px;font-size:13px}
+.workbench-rail #screener-tabs{gap:4px 16px;margin:4px 0 0;padding-top:4px}
+.workbench-rail #screener-tabs button{font-size:13px;padding:6px 0;border-bottom-width:2px}
+.workbench-rail .screener-inputs{gap:2px}
+.workbench-rail .screener-field{display:grid;grid-template-columns:minmax(0,1fr) 150px;align-items:center;gap:0 8px;min-height:38px}
+.workbench-rail .screener-field .numeric-label{font-size:13px;font-weight:500;line-height:1.3}
+.workbench-rail .screener-range{gap:4px}
+.workbench-rail .screener-range input{margin-top:0}
+.workbench-rail .range-error{grid-column:1/-1;margin:0 0 4px}
+.workbench-rail .save-form{margin:8px 0}
+.workbench-main{min-width:0}
+.workbench-main #screener-active{margin:0 0 8px}
+.workbench-main .screener-count{margin:0 0 8px;font-size:14px}
+.workbench-main .table-scroll{max-height:calc(100vh - 150px);overflow:auto}
+.workbench-main .matches-table thead th{position:sticky;top:0;z-index:2;background:var(--head)}
+.workbench-main .screener-table thead tr>:first-child{z-index:3}
+.workbench-main .screener-note{font-size:12px;margin:8px 0}
+.screener-heading{margin-bottom:8px}
+.screener-status{font-size:13px}
+
+/* Stock: wide main column for the chart and results, a rail for valuation and sector standing. */
+.stock-heading{margin-bottom:12px}
+.stock-price strong{font-size:26px}
+.stock-facts{margin-bottom:8px}
+.stock-facts>div{padding:10px 16px}
+.stock-facts dd{font-size:18px;margin-top:2px}
+#valuation-note{margin:4px 0 0}
+.stock-layout{display:grid;grid-template-columns:minmax(0,1fr) var(--rail);gap:32px;align-items:start;margin-top:24px}
+.stock-main,.stock-rail{min-width:0}
+.stock-main .market-chart{margin-top:8px}
+.stock-rail>.stock-section{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
+.stock-rail>.stock-section>h2{font-size:16px}
+.stock-rail>.stock-section>p{font-size:12px}
+.stock-rail .value-summary{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 12px}
+.stock-rail .value-card{padding:8px 10px;border-radius:6px;background:var(--paper);border:0}
+.stock-rail .value-card span,.stock-rail .value-card small{font-size:11px}
+.stock-rail .value-card strong{font-size:16px}
+.stock-rail .value-table{font-size:12px}
+.stock-rail .value-table th,.stock-rail .value-table td{padding:6px 8px;white-space:normal;word-break:keep-all}
+.stock-rail .value-dcf{font-size:12px;margin-top:10px}
+.stock-rail .peer-groups{gap:14px}
+.stock-rail .peer-group h3{font-size:13px;margin-bottom:2px}
+.stock-rail .peer-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label value" "bar bar" "rank median";gap:2px 10px;padding:7px 0;font-size:13px}
+.stock-rail .peer-bar{height:6px;margin:3px 7px}
+.stock-rail .peer-marker{width:12px;height:12px;margin:-6px 0 0 -6px}
+.stock-rail .peer-rank{font-size:12px}
+.stock-rail .peer-median{font-size:11px}
+.stock-rail .scores{grid-template-columns:1fr;gap:20px;margin-top:12px}
+.stock-rail .score-head strong{font-size:18px}
+.stock-rail .score dl>div{padding:6px 0;font-size:13px}
+.stock-main .results-charts{gap:20px;margin:12px 0}
+.stock-main .bar-area{height:96px}
+.quarters-table th,.quarters-table td{padding:7px 12px}
+
+/* Market and compare: same density. */
+.market-summary{margin:12px 0 28px;gap:10px}
+.market-card{padding:10px 14px}
+.market-card strong{font-size:19px}
+.market-sector{padding:8px 16px}
+.market-sectors{margin-bottom:32px}
+.compare-table td,.compare-table th{padding:7px 12px}
+
+@media(max-width:1180px){:root{--rail:340px}.stock-layout{gap:24px}}
+@media(max-width:980px){.workbench,.stock-layout{grid-template-columns:1fr}.workbench-rail{position:static;max-height:none}.workbench-main .table-scroll{max-height:75vh}}
+@media(max-width:620px){.screener-table .match-select{flex-direction:column;gap:0;width:128px}.screener-table .match-select strong{max-width:104px;overflow:hidden;text-overflow:ellipsis}main{padding:20px 16px 48px}footer{padding:16px}.topbar{position:static;height:auto;padding:10px 16px 0;gap:0 20px}.topbar nav{height:40px}h1{font-size:22px}.page-heading{align-items:flex-start;gap:8px;margin-bottom:12px}.workbench-rail{padding:10px 12px}.workbench-rail .screener-field{grid-template-columns:minmax(0,1fr) 150px}.stock-rail .value-summary{grid-template-columns:1fr}}

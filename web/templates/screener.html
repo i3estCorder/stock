@@ -5,6 +5,8 @@
 <div class="page-heading screener-heading"><div><h1>조건으로 종목 찾기</h1><p>S&amp;P 500과 나스닥 100 종목 중 입력한 조건을 모두 만족하는 종목만 보여줍니다.</p></div><button type="button" class="secondary" id="refresh-button">데이터 갱신</button></div>
 <p class="screener-status" id="screener-status" role="status">데이터를 불러오는 중입니다.</p>
 <progress id="screener-progress" class="screener-progress" aria-label="데이터 수집 진행률" hidden></progress>
+<div class="workbench">
+<aside class="workbench-rail" aria-label="조건">
 <div id="screener-presets" class="screener-buttons" aria-label="추천 조건"></div>
 <section id="screener-saved" class="screener-saved" aria-label="내 조건">
 <div class="screener-buttons" id="saved-list"></div>
@@ -38,6 +40,8 @@
 </div>
 {% endfor %}</div>{% endfor %}
 </form>
+</aside>
+<section class="workbench-main" aria-label="결과">
 <div id="screener-active" class="screener-buttons" aria-label="적용한 조건" hidden></div>
 <div id="screener-results" hidden>
 <div id="compare-bar" class="screener-buttons" hidden><span id="compare-count"></span><button type="button" id="compare-go">비교하기</button><button type="button" id="compare-clear">선택 해제</button></div>
@@ -52,6 +56,8 @@
 <p class="muted screener-note">금융 섹터이거나 섹터를 모르는 기업이 최근 회계연도에 유동자산 또는 유동부채를 공시하지 않으면 잉여현금흐름 수익률은 표시하지 않습니다.</p>
 <p class="muted screener-note">배당은 실제 공시된 최근 12개월 기준이며 특별배당을 포함합니다. 배당의 "-"는 무배당이거나 검증할 수 없는 값입니다. REIT는 감가상각 때문에 배당성향이 100%를 넘는 경우가 흔합니다.</p>
 <p class="muted">조건에 맞는다고 좋은 투자 대상이라는 뜻은 아닙니다. 종목을 열어 실적과 점수 근거를 함께 확인하세요.</p>
+</section>
+</div>
 <script type="application/json" id="screener-definitions">{{ {'groups': groups, 'fields': fields}|tojson }}</script>
 {% endblock %}
 {% block scripts %}<script src="/static/fields.js?v=2"></script><script src="/static/screener.js?v=6"></script>{% endblock %}
