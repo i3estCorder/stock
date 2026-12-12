@@ -108,7 +108,7 @@ def read_cache(path, days):
     """Return cached data no older than `days`, otherwise None."""
     try:
         value = json.loads(path.read_text())
-        if (dt.date.today()-day(value['saved'])).days < days:
+        if days is None or (dt.date.today()-day(value['saved'])).days < days:
             return value['data']
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -294,12 +294,12 @@ def merge_predecessor(successor, predecessor):
     return successor
 
 
-def load(symbol, days=1):
-    """Parsed financials for one ticker, reusing a cached copy younger than `days`."""
+def load(symbol, days=1, *, cache_only=False):
+    """In cache-only mode return the last stored summary regardless of age, without downloading."""
     with LOCK:
         path = CACHE/f'facts-v{VERSION}'/(key(symbol)+'.json')
-        cached = read_cache(path, days)
-        if cached is not None:
+        cached = read_cache(path, None if cache_only else days)
+        if cached is not None or cache_only:
             return cached
         try:
             cik = find_cik(symbol)

@@ -327,7 +327,7 @@ def fetch_technicals(symbol, session, pace):
     closes = [[item['timestamp'][:10], price] for item in candles
               if (price := finite(item.get('closePrice'))) and price > 0]
     fundamentals.write_cache(technical_path(symbol), dict(version=TECHNICAL_VERSION,
-                              session=session.isoformat(), metrics=metrics, closes=closes[-70:]))
+                              session=session.isoformat(), metrics=metrics, closes=closes))
     return metrics
 
 

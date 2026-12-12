@@ -1,5 +1,6 @@
 (() => {
   const { groups, fields } = JSON.parse(document.getElementById('screener-definitions').textContent);
+  const { factors, units, missing } = stockFields;
   const fieldOrder = [...new Set(groups.flatMap(group => group.fields))];
   const technicalFields = new Set(groups.find(group => group.key === 'technical').fields);
   const form = document.getElementById('screener-form'), body = document.getElementById('screener-body');
@@ -12,8 +13,6 @@
   const nameInput = document.getElementById('save-name'), endpoint = '/api/screener/conditions';
   let saved = [], saving = false;
   const selects = Object.fromEntries(['index', 'sector', 'industry'].map(key => [key, form.querySelector(`select[name=${key}]`)]));
-  const factors = { usd_billion: 1e9, percent: .01, volume: 10000 };
-  const units = { usd: '달러', usd_billion: '10억 달러', times: '배', percent: '%', points: '점', rsi: '', volume: '만 주' };
   const ascending = new Set(['per', 'pbr', 'psr', 'debt_ratio', 'rsi', 'volatility', 'payout_ratio']);
   const presets = [
     { label: '저평가 우량주', values: { per_max: 15, pbr_max: 3, roe_min: 15, debt_ratio_max: 1.5 } },
@@ -25,26 +24,11 @@
   ];
   let stocks = [], updated = null, requestedSession = null, group = 'basic', sort = 'market_cap', descending = true;
   let values = {}, selection = { index: '', sector: '', industry: '' }, loaded = false, timer, collectingPrices = false;
-  const missing = value => value === null || value === undefined || !Number.isFinite(value);
   const number = (value, digits = 1) => value.toLocaleString('ko-KR', { maximumFractionDigits: digits });
-  const fixed = (value, digits) => {
-    const rounded = Number(value.toFixed(digits));
-    return (rounded === 0 ? 0 : rounded).toLocaleString('ko-KR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  };
   const element = (tag, text, className) => {
     const node = document.createElement(tag); if (text !== undefined) node.textContent = text;
     if (className) node.className = className; return node;
   };
-  function format(key, value) {
-    if (missing(value)) return '-';
-    const unit = fields[key].unit, signed = key.startsWith('return_') || key.endsWith('_gap');
-    if (unit === 'usd') return '$' + fixed(value, 2);
-    if (unit === 'usd_billion') return value >= 1e12 ? '$' + fixed(value / 1e12, 2) + 'T' : '$' + fixed(value / 1e9, 1) + 'B';
-    const digits = unit === 'points' ? 0 : ['pbr', 'psr', 'debt_ratio', 'current_ratio', 'relative_volume', 'dividend_yield'].includes(key) ? 2 : 1;
-    const entered = value / (factors[unit] || 1), rounded = Number(entered.toFixed(digits));
-    const prefix = signed && rounded > 0 ? '+' : '';
-    return prefix + fixed(entered, digits) + units[unit];
-  }
   function invalid(key) {
     return values[key + '_min'] !== undefined && values[key + '_max'] !== undefined && values[key + '_min'] > values[key + '_max'];
   }
@@ -208,7 +192,36 @@
     }
     active.replaceChildren(...chips); active.hidden = !chips.length;
   }
+  const compareBar = document.getElementById('compare-bar'), chosen = new Set();
+  try {
+    for (const symbol of JSON.parse(sessionStorage.getItem('compare-symbols') || '[]').slice(0, 5)) chosen.add(symbol);
+  } catch {}
+  function selectionBar() {
+    compareBar.hidden = !chosen.size;
+    document.getElementById('compare-count').textContent = '선택 ' + chosen.size + '개' + (chosen.size === 5 ? ' / 최대 5개까지 비교할 수 있습니다.' : '');
+    try { sessionStorage.setItem('compare-symbols', JSON.stringify([...chosen])); } catch {}
+  }
+  document.getElementById('compare-go').addEventListener('click', () => {
+    location.href = '/compare?symbols=' + [...chosen].map(encodeURIComponent).join(',');
+  });
+  document.getElementById('compare-clear').addEventListener('click', () => { chosen.clear(); show(); });
+  function compareBox(stock) {
+    const box = element('input');
+    box.type = 'checkbox'; box.checked = chosen.has(stock.symbol); box.disabled = !box.checked && chosen.size >= 5;
+    box.setAttribute('aria-label', stock.name + ' 비교에 담기');
+    box.addEventListener('change', () => {
+      if (box.checked && chosen.size < 5) chosen.add(stock.symbol);
+      else chosen.delete(stock.symbol);
+      selectionBar();
+      for (const row of body.children) {
+        const input = row.children[0].children[0];
+        input.disabled = !input.checked && chosen.size >= 5;
+      }
+    });
+    return box;
+  }
   function show() {
+    selectionBar();
     showConditions();
     const keys = groups.find(item => item.key === group).fields, rules = Object.keys(fields).filter(key => bounds(key).length && !invalid(key));
     const pool = stocks.filter(stock => !selection.index || stock.indices.includes(selection.index));
@@ -221,8 +234,8 @@
     body.replaceChildren(...found.map(stock => {
       const row = element('tr'), head = element('th'), link = element('a', undefined, 'match-select');
       if (stock.financials_note) head.title = stock.financials_note;
-      head.scope = 'row'; link.href = '/stocks/' + encodeURIComponent(stock.symbol); link.append(element('strong', stock.name), element('span', stock.symbol)); head.append(link);
-      row.append(head, element('td', stock.sector || '-')); for (const key of keys) row.append(element('td', format(key, stock[key]), 'number')); return row;
+      head.scope = 'row'; link.href = '/stocks/' + encodeURIComponent(stock.symbol); link.append(element('strong', stock.name), element('span', stock.symbol)); head.append(compareBox(stock), link);
+      row.append(head, element('td', stock.sector || '-')); for (const key of keys) row.append(element('td', stockFields.format(fields, key, stock[key]), 'number')); return row;
     }));
     for (const head of headers.querySelectorAll('[data-column]')) head.setAttribute('aria-sort', head.dataset.column !== sort ? 'none' : descending ? 'descending' : 'ascending');
     const extra = keys.includes(sort) ? '' : `, ${fields[sort].label} ${descending ? '높은' : '낮은'} 순`;

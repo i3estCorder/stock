@@ -94,7 +94,10 @@ class ScreenerTests(unittest.TestCase):
         path = m.technical_path('AAA')
         data = json.loads(path.read_text())
         self.assertEqual(data['version'], 2)
-        self.assertEqual(data['closes'], [[str(session-dt.timedelta(days=69-i)), 283+i] for i in range(70)])
+        self.assertEqual(data['closes'], [[str(session-dt.timedelta(days=252-i)), 100+i] for i in range(253)])
+        data['closes'] = data['closes'][-70:]
+        path.write_text(json.dumps(data))
+        self.assertEqual(m.cached_closes('AAA'), data['closes'])
         self.assertNotIn('closes', m.cached_technicals('AAA', session))
         path.write_text(json.dumps(dict(data, version=1)))
         self.assertIsNone(m.cached_technicals('AAA', session))

@@ -154,6 +154,67 @@ class StockTests(unittest.TestCase):
     def test_watchlist_ui(self):
         subprocess.run(['node', 'tests/watchlist_ui.js'], cwd=Path(__file__).resolve().parents[1], check=True)
 
+    def test_compare_validation_and_navigation(self):
+        url = '/api/compare?symbols='
+        self.assertEqual(self.client.get(url).status_code, 400)
+        self.assertEqual(self.client.get(url+'A,B,C,D,E,F').status_code, 400)
+        unknown = self.client.get(url+'bad')
+        self.assertEqual(unknown.status_code, 404)
+        self.assertEqual(unknown.json()['detail'], 'BAD 종목을 찾지 못했습니다.')
+        self.assertIn('href="/compare" aria-current="page"', self.client.get('/compare').text)
+
+    def test_compare_members_and_suggestions(self):
+        members = [dict(symbol='AAPL', industry='Tech', per=15, rsi=None, growth=0),
+                   dict(symbol='B', name='B', industry='Tech', market_cap=5),
+                   dict(symbol='C', name='C', industry='Tech', market_cap=10)]
+        self.dashboard_fixture(['AAPL'], members)
+        with patch.object(stocks.fundamentals, 'CACHE', self.path.parent/'sec'), \
+             patch.object(stocks.fundamentals, 'find_cik', side_effect=AssertionError):
+            response = self.client.get('/api/compare?symbols=aapl,AAPL')
+        self.assertEqual(response.headers['cache-control'], 'no-store')
+        data = response.json()
+        self.assertEqual([s['symbol'] for s in data['suggestions']], ['C','B'])
+        self.assertEqual(len(data['stocks']), 1)
+        item = data['stocks'][0]
+        self.assertEqual(item['years'], [])
+        self.assertEqual(item['values']['per'], 15)
+        self.assertIsNotNone(item['values']['rsi'])
+        self.assertEqual(set(item['values']), set(stocks.screener.FIELDS))
+        self.assertEqual(len(item['closes']), 101)
+
+    def test_compare_member_reads_stored_years_without_download(self):
+        self.dashboard_fixture(['AAPL'], [dict(symbol='AAPL', per=15)])
+        cache = self.path.parent/'sec'
+        path = cache/f'facts-v{stocks.fundamentals.VERSION}'/'AAPL.json'
+        years = [dict(end=f'{year}-12-31', revenue=year, net_income=10) for year in range(2019, 2025)]
+        stocks.fundamentals.write_cache(path, dict(saved='2025-01-01', data=dict(years=years)))
+        with patch.object(stocks.fundamentals, 'CACHE', cache), patch.object(stocks.fundamentals, 'find_cik', side_effect=AssertionError):
+            stock = self.client.get('/api/compare?symbols=AAPL').json()['stocks'][0]
+        self.assertEqual(stock['years'], years[-5:])
+        self.assertEqual(stock['currency'], 'USD')
+
+    def test_compare_outside_and_unavailable(self):
+        self.dashboard_fixture([], [])
+        year = dict(end='2025-12-31', revenue=100, net_income=10)
+        summary = dict(years=[year], currency='EUR', scores=[], diluted_shares=10)
+        def batch(path, names, token):
+            self.assertEqual(names, ['B','AAPL'])
+            return {s: dict(lastPrice=20, currency='USD', sharesOutstanding=10, securityType='STOCK') for s in names}
+        with patch.object(stocks, 'resolve', side_effect=lambda s: dict(APPLE, symbol=s)), \
+             patch.object(stocks.screener, 'batches', side_effect=batch) as batches, \
+             patch.object(stocks.fundamentals, 'load', side_effect=[summary, stocks.fundamentals.Unavailable('자료 없음')]):
+            data = self.client.get('/api/compare?symbols=b,aapl,B').json()
+        self.assertEqual([call.args[0] for call in batches.call_args_list], ['prices','stocks'])
+        first, second = data['stocks']
+        self.assertEqual((first['symbol'], first['currency'], first['years']), ('B','EUR',[year]))
+        self.assertEqual(first['values']['net_margin'], .1)
+        self.assertEqual(second['note'], '자료 없음')
+        self.assertIsNone(second['values']['per'])
+        self.assertIsNotNone(second['values']['rsi'])
+
+    def test_compare_ui(self):
+        subprocess.run(['node', 'tests/compare_ui.js'], cwd=Path(__file__).resolve().parents[1], check=True)
+
     def test_conditions_crud(self):
         url = '/api/screener/conditions'
         self.assertEqual(self.client.get(url).json(), {'conditions': []})

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}종목 비교{% endblock %}
+{% block compare_active %}aria-current="page"{% endblock %}
+{% block content %}
+<h1>종목 비교</h1>
+<form id="compare-search" class="compare-search">
+<div class="stock-search"><input type="search" id="compare-query" aria-label="종목명 또는 티커" placeholder="종목명 또는 티커 검색" autocomplete="off">
+<ul id="compare-options" class="finder-options" hidden></ul></div><button id="compare-add">추가</button>
+</form>
+<p id="compare-status" role="status"></p>
+<div id="compare-chips" class="screener-buttons"></div>
+<div id="compare-peers" class="screener-buttons" hidden></div>
+<section id="compare-empty"><p>종목을 검색하거나 관심종목에서 최대 5개를 불러와 비교하세요.</p>
+<button id="compare-watch" class="secondary" data-symbols="{{ watchlist|join(',') }}">관심종목 불러오기</button></section>
+<div id="compare-results" hidden>
+<section class="compare-panel"><h2>누적 수익률</h2>
+<div id="compare-periods" class="screener-buttons"></div>
+<div id="compare-chart"></div><div id="compare-legend" class="compare-legend"></div>
+<p id="compare-short"></p></section>
+<h2>주요 지표</h2><p id="compare-date"></p>
+<div id="compare-fields" class="table-scroll"></div>
+<div id="compare-notes"></div>
+<h2>연간 실적</h2><div id="compare-years"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script>
+<script src="/static/fields.js"></script><script src="/static/compare.js?v=2"></script>
+{% endblock %}

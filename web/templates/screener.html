@@ -39,6 +39,7 @@
 </form>
 <div id="screener-active" class="screener-buttons" aria-label="적용한 조건" hidden></div>
 <div id="screener-results" hidden>
+<div id="compare-bar" class="screener-buttons" hidden><span id="compare-count"></span><button type="button" id="compare-go">비교하기</button><button type="button" id="compare-clear">선택 해제</button></div>
 <p class="screener-count" id="screener-count" role="status"></p>
 <div class="table-scroll"><table class="matches-table screener-table"><caption class="sr-only">조건에 맞는 종목</caption><thead><tr id="screener-headers">
 <th scope="col">종목</th><th scope="col">섹터</th>
@@ -52,4 +53,4 @@
 <p class="muted">조건에 맞는다고 좋은 투자 대상이라는 뜻은 아닙니다. 종목을 열어 실적과 점수 근거를 함께 확인하세요.</p>
 <script type="application/json" id="screener-definitions">{{ {'groups': groups, 'fields': fields}|tojson }}</script>
 {% endblock %}
-{% block scripts %}<script src="/static/screener.js?v=4"></script>{% endblock %}
+{% block scripts %}<script src="/static/fields.js"></script><script src="/static/screener.js?v=5"></script>{% endblock %}

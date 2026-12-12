@@ -208,6 +208,8 @@
         row.remove(); rows.splice(rows.indexOf(row), 1);
         document.getElementById('watchlist-empty').hidden = !!rows.length;
         document.getElementById('watchlist-table').hidden = !rows.length;
+        const compare = document.getElementById('watch-compare');
+        compare.hidden = !rows.length; compare.href = '/compare?symbols=' + rows.slice(0, 5).map(item => item.dataset.symbol).join(',');
         schedule(); report();
       } catch (error) { remove.disabled = false; message.textContent = error.message; }
     });

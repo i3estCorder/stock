@@ -337,6 +337,84 @@ def search_api(q: str = ''):
         return JSONResponse(dict(stocks=[], error='종목 목록을 가져오지 못했습니다. 잠시 후 다시 검색해 주세요.'), status_code=503)
 
 
+@router.get('/compare')
+def compare_page(request: Request):
+    return templates.TemplateResponse(request=request, name='compare.html', headers=NO_STORE,
+                                      context=dict(watchlist=watched()[:5]))
+
+
+def compare_stock(stock, member, metrics, pending, prices, infos):
+    symbol = stock['symbol']
+    data = dict(member or {})
+    note = data.get('financials_note')
+    years, currency = [], None
+    try:
+        summary = (fundamentals.load(symbol, cache_only=True) if member is not None
+                   else fundamentals.load(symbol))
+        if summary:
+            currency = summary.get('currency', 'USD')
+            years = [{key: year.get(key) for key in ('end', 'revenue', 'net_income')} for year in summary['years'][-5:]]
+            if member is None:
+                data = screener.row(stock, [], summary, prices[symbol], infos[symbol], sector=None)
+                note = '스크리너 대상이 아니어서 재무 지표를 따로 계산했습니다.'
+        elif not note:
+            note = '저장된 연간 실적이 없습니다.'
+    except fundamentals.Unavailable as exc:
+        note = str(exc)
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        note = '재무 지표를 가져오지 못했습니다.'
+    values = {key: data.get(key) for key in screener.FIELDS}
+    if member is None:
+        values['price'] = screener.finite(prices.get(symbol, {}).get('lastPrice'))
+    for key in screener.TECHNICAL_FIELDS:
+        if values[key] is None:
+            values[key] = metrics.get(key)
+    closes = screener.cached_closes(symbol)
+    if pending or not closes:
+        reason = '일봉 수집 대기 중입니다.' if pending else '일봉 자료가 없습니다.'
+        note = ' '.join(filter(None, (note, reason)))
+    return dict(symbol=symbol, name=stock['name'], market=stock['market'], sector=data.get('sector'),
+                industry=data.get('industry'), indices=data.get('indices', []), in_screener=member is not None,
+                values=values, closes=closes, years=years, currency=currency, note=note, pending=pending)
+
+
+@router.get('/api/compare')
+def compare_api(symbols: str = ''):
+    names = list(dict.fromkeys(s.strip().upper() for s in symbols.split(',') if s.strip()))
+    if not names or len(names) > 5:
+        raise HTTPException(400, '비교는 5개 종목까지 할 수 있습니다.' if names else '비교할 종목을 선택해 주세요.', headers=NO_STORE)
+    selected = {}
+    for symbol in names:
+        try:
+            stock = find(symbol)
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                raise HTTPException(404, f'{symbol} 종목을 찾지 못했습니다.', headers=NO_STORE) from None
+            raise
+        selected[stock['symbol']] = stock
+    snapshot = screener.read() or {}
+    members = {item['symbol']: item for item in snapshot.get('stocks', [])}
+    industry = members.get(next(iter(selected)), {}).get('industry')
+    peers = [item for symbol, item in members.items() if industry and symbol not in selected and item.get('industry') == industry]
+    peers.sort(key=lambda item: item.get('market_cap') or 0, reverse=True)
+    result = dict(session=snapshot.get('requested_session'), updated=snapshot.get('updated'),
+                  fields=screener.FIELDS, groups=screener.GROUPS,
+                  suggestions=[dict(symbol=item['symbol'], name=item['name']) for item in peers[:4]])
+    metrics, pending = dashboard_metrics(list(selected), last_session(), time.monotonic()+19)
+    outside = [symbol for symbol in selected if symbol not in members]
+    prices, infos = {}, {}
+    if outside:
+        try:
+            access = toss.token()
+            prices = screener.batches('prices', outside, access)
+            infos = screener.batches('stocks', outside, access)
+        except (OSError, ValueError, KeyError, TypeError):
+            result['quote_error'] = '시세 또는 주식 수를 가져오지 못했습니다.'
+    result['stocks'] = [compare_stock(stock, members.get(symbol), metrics.get(symbol) or {},
+                                      symbol in pending, prices, infos) for symbol, stock in selected.items()]
+    return JSONResponse(result, headers=NO_STORE)
+
+
 @router.get('/screener')
 def screener_page(request: Request):
     return templates.TemplateResponse(request=request, name='screener.html', headers=NO_STORE,

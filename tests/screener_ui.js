@@ -17,7 +17,7 @@ class Node {
   querySelectorAll(selector) { return this.children.flatMap(node => [node, ...node.querySelectorAll(selector)]).filter(node => selector === '[data-column]' && node.dataset.column); }
 }
 const ids = {}, inputs = [], fields = [], tabs = [], selects = {};
-for (const id of ['screener-form', 'screener-body', 'screener-status', 'screener-progress', 'refresh-button', 'screener-headers', 'screener-active', 'screener-presets', 'screener-count', 'screener-excluded', 'screener-results', 'screener-definitions', 'saved-list', 'save-condition', 'save-form', 'save-name', 'save-cancel', 'saved-message']) ids[id] = new Node();
+for (const id of ['compare-bar','compare-go','compare-clear','compare-count','screener-form', 'screener-body', 'screener-status', 'screener-progress', 'refresh-button', 'screener-headers', 'screener-active', 'screener-presets', 'screener-count', 'screener-excluded', 'screener-results', 'screener-definitions', 'saved-list', 'save-condition', 'save-form', 'save-name', 'save-cancel', 'saved-message']) ids[id] = new Node();
 ids['save-form'].hidden = true;
 ids['screener-definitions'].textContent = JSON.stringify(definitions);
 for (const key of ['index', 'sector', 'industry']) selects[key] = new Node('select');
@@ -59,6 +59,9 @@ const context = { document, location, URLSearchParams, fetch, console, confirm: 
   history: { replaceState(a, b, url) { location.search = url.startsWith('?') ? url : ''; } },
   setTimeout(callback) { timers.push(callback); return timers.length; }, clearTimeout() {},
   addEventListener(key, callback) { globalListeners[key] = callback; } };
+let storedSymbols = '["Z","Y","X","W"]';
+context.sessionStorage = { getItem: () => storedSymbols, setItem(key, value) { storedSymbols = value; } };
+vm.runInNewContext(fs.readFileSync('web/static/fields.js', 'utf8'), context);
 vm.runInNewContext(fs.readFileSync('web/static/screener.js', 'utf8'), context);
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const query = () => new URLSearchParams(location.search);
@@ -184,6 +187,14 @@ function preset(index) { ids['screener-presets'].children[index].dispatch('click
   assert.equal(bare().children[perColumn].textContent, '-');
   assert.match(ids['screener-excluded'].textContent, /재무 자료가 없어 재무 조건에는 맞지 않는 종목: B/);
   edit('rsi_max', '90'); assert.ok(bare()); edit('per_min', '1'); assert.equal(bare(), undefined);
+  clear();
+  const box = index => ids['screener-body'].children[index].children[0].children[0];
+  box(0).checked = true; box(0).dispatch('change');
+  assert.equal(JSON.parse(storedSymbols).length, 5); assert.equal(box(1).disabled, true);
+  assert.match(ids['compare-count'].textContent, /선택 5개/);
+  tab('technical').dispatch('click'); assert.equal(box(0).checked, true);
+  ids['compare-go'].dispatch('click'); assert.match(location.href, /^\/compare\?symbols=Z,Y,X,W,/);
+  ids['compare-clear'].dispatch('click'); assert.equal(storedSymbols, '[]'); assert.equal(ids['compare-bar'].hidden, true);
   // Reload with a saved query containing a retired field.
   items = [{ name: title, query: stored + '&retired_min=2' }]; location.search = '?' + stored; failGet = false;
   ids['screener-presets'].replaceChildren();

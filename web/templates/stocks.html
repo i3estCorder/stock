@@ -8,7 +8,8 @@
 <div class="stock-search"><input type="search" id="finder-query" placeholder="종목명 또는 티커 (예: 애플, AAPL)" autocomplete="off"><ul id="finder-options" class="finder-options" hidden></ul></div>
 <p id="finder-status" class="field-hint" role="status"></p>
 </div>
-<section aria-labelledby="watchlist-title"><h2 id="watchlist-title">관심종목</h2>
+<section aria-labelledby="watchlist-title"><div class="watch-heading"><h2 id="watchlist-title">관심종목</h2>
+<a id="watch-compare" href="/compare?symbols={{ stocks[:5]|map(attribute='symbol')|join(',') }}" {% if not stocks %}hidden{% endif %}>비교하기</a></div>
 {% if error %}<div class="notice">{{ error }}</div>{% endif %}
 <p id="watchlist-empty" class="watchlist-empty" {% if stocks %}hidden{% endif %}>저장한 종목이 없습니다. 종목을 검색해 연 다음 "관심종목에 추가"를 누르세요.</p>
 {% set metrics = [('target_gap','목표가'),('rsi','RSI'),('per','PER'),('high52_gap','고점 대비'),('return_1m','1개월'),('growth','성장성')] %}
@@ -31,4 +32,4 @@
 {% endfor %}</tbody></table></div>
 <p id="watchlist-status" class="field-hint" role="status"></p></section>
 {% endblock %}
-{% block scripts %}<script src="/static/stocks.js?v=4"></script>{% endblock %}
+{% block scripts %}<script src="/static/stocks.js?v=5"></script>{% endblock %}
