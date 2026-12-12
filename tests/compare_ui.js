@@ -26,7 +26,7 @@ const context = {
     groups:[{label:'기본', fields:['per']},{label:'가치', fields:['per']}],
     fields:{per:{unit:'times', label:'PER'}}, suggestions:[{symbol:'C',name:'기업C'}],
     stocks:path.split('=')[1].split(',').map(symbol => ({
-      symbol, name:'기업'+symbol, values:{per:symbol === 'A' ? 10 : 20},
+      symbol, name:'기업'+symbol, sector:'정보기술', values:{per:symbol === 'A' ? 10 : 20}, ranks:symbol === 'A' ? {per:{rank:3,total:40}} : {},
       currency:symbol === 'A' ? 'USD' : 'EUR', years:[{end:'2025-12-31', revenue:1e9, net_income:-1.5e9}],
       closes:Array.from({length:symbol === 'A' ? 253 : 70}, (_,i) => [String(i+1000), i+1])
     }))
@@ -39,6 +39,7 @@ assert.equal(fields.best('per',[-2,8,10]),8);
 assert.equal(fields.best('roe',[null,0,.2]),.2);
 assert.equal(fields.best('growth',[null,50]),null);
 assert.equal(fields.best('rsi',[10,90]),null);
+assert.equal(fields.best('debt_ratio',[0,.5,-1]),0);
 assert.equal(fields.format({return_1m:{unit:'percent'}},'return_1m',.125),'+12.5%');
 run('compare');
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -51,6 +52,11 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   const table = get('fields').children[0];
   assert.equal(table.children.length,2);
   assert.match(table.children[1].children[1].children[1].className,/best/);
+  const place = table.children[1].children[1].children[1].children[1];
+  assert.equal(place.textContent, '섹터 3/40위');
+  assert.equal(place.title, '정보기술 섹터에서 값이 있는 종목 40개 중 3위');
+  assert.equal(table.children[1].children[1].children[2].children.length, 0, 'no rank, no note');
+  assert.match(get('date').textContent, /섹터 n\/m위/);
   assert.equal(get('years').children.length,4);
   const income = get('years').children[3].children[0].children[1].children[0];
   assert.equal(income.children[0].scope, 'row');

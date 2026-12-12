@@ -180,6 +180,7 @@ class StockTests(unittest.TestCase):
         self.assertEqual(item['values']['per'], 15)
         self.assertIsNotNone(item['values']['rsi'])
         self.assertEqual(set(item['values']), set(stocks.screener.FIELDS))
+        self.assertEqual(item['ranks'], {})
         self.assertEqual(len(item['closes']), 101)
 
     def test_compare_member_reads_stored_years_without_download(self):

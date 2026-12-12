@@ -19,7 +19,7 @@ const stockFields = (() => {
   const lower = new Set(['per', 'pbr', 'psr', 'debt_ratio', 'volatility']);
   const higher = new Set(['market_cap', 'roe', 'roa', 'current_ratio', 'growth', 'profitability', 'stability']);
   function best(key, values) {
-    const valid = values.filter(value => Number.isFinite(value) && (!lower.has(key) || value > 0));
+    const valid = values.filter(value => Number.isFinite(value) && (!lower.has(key) || value > 0 || (key === 'debt_ratio' && value === 0)));
     if (valid.length < 2) return null;
     if (lower.has(key)) return Math.min(...valid);
     if (higher.has(key) || /^return_|_growth|_margin$|_yield$/.test(key)) return Math.max(...valid);

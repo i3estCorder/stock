@@ -42,13 +42,19 @@
         const row = body.insertRow(), header = node('th', data.fields[key].label);
         header.scope = 'row'; header.title = data.fields[key].hint; row.append(header);
         const values = stocks.map(stock => stock.values[key]), best = stockFields.best(key, values);
-        for (const value of values) {
+        values.forEach((value, index) => {
           const cell = node('td', stockFields.format(data.fields, key, value), 'number');
           if (best != null && value === best) {
             cell.className += ' best'; cell.append(node('span', ' (가장 좋음)', 'sr-only'));
           }
+          const place = stocks[index].ranks?.[key];
+          if (place) {
+            const note = node('small', `섹터 ${place.rank}/${place.total}위`, 'sector-place');
+            note.title = `${stocks[index].sector} 섹터에서 ${key === 'dividend_yield' ? '배당주' : '값이 있는 종목'} ${place.total}개 중 ${place.rank}위`;
+            cell.append(note);
+          }
           row.append(cell);
-        }
+        });
       }
     }
     byId('fields').replaceChildren(result);
@@ -135,7 +141,8 @@
       peers.hidden = !data.suggestions.length || symbols.length === 5;
       peers.replaceChildren(node('span', '같은 산업 종목'), ...data.suggestions.map(stock => button(stock.name, () => add(stock.symbol))));
       byId('results').hidden = false;
-      byId('date').textContent = data.session ? '스크리너 기준 거래일 ' + data.session : '';
+      byId('date').textContent = (data.session ? '스크리너 기준 거래일 ' + data.session + '. ' : '') +
+        (stocks.some(stock => stock.ranks && Object.keys(stock.ranks).length) ? '값 아래 "섹터 n/m위"는 같은 섹터 스크리너 종목 중 순위입니다.' : '');
       byId('notes').replaceChildren(...stocks.filter(stock => stock.note).map(stock => node('p', stock.symbol + ': ' + stock.note)));
       figures(data); annual(); draw();
       if (!retry && stocks.some(stock => stock.pending)) retryTimer = setTimeout(() => update(symbols, true), 10000);

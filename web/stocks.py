@@ -19,6 +19,7 @@ import screener
 import toss_api as toss
 import tracking
 import market
+import peers
 import candles
 from toss_api import last_session, NEW_YORK
 from stock_search import resolve, search
@@ -409,11 +410,11 @@ def compare_api(symbols: str = ''):
     snapshot = screener.read() or {}
     members = {item['symbol']: item for item in snapshot.get('stocks', [])}
     industry = members.get(next(iter(selected)), {}).get('industry')
-    peers = [item for symbol, item in members.items() if industry and symbol not in selected and item.get('industry') == industry]
-    peers.sort(key=lambda item: item.get('market_cap') or 0, reverse=True)
+    similar = [item for symbol, item in members.items() if industry and symbol not in selected and item.get('industry') == industry]
+    similar.sort(key=lambda item: item.get('market_cap') or 0, reverse=True)
     result = dict(session=snapshot.get('requested_session'), updated=snapshot.get('updated'),
                   fields=screener.FIELDS, groups=screener.GROUPS,
-                  suggestions=[dict(symbol=item['symbol'], name=item['name']) for item in peers[:4]])
+                  suggestions=[dict(symbol=item['symbol'], name=item['name']) for item in similar[:4]])
     metrics, pending = dashboard_metrics(list(selected), last_session(), time.monotonic()+19)
     outside = [symbol for symbol in selected if symbol not in members]
     prices, infos = {}, {}
@@ -424,8 +425,10 @@ def compare_api(symbols: str = ''):
             infos = screener.batches('stocks', outside, access)
         except (OSError, ValueError, KeyError, TypeError):
             result['quote_error'] = '시세 또는 주식 수를 가져오지 못했습니다.'
-    result['stocks'] = [compare_stock(stock, members.get(symbol), metrics.get(symbol) or {},
-                                      symbol in pending, prices, infos) for symbol, stock in selected.items()]
+    standing = peers.ranks(snapshot, list(selected))
+    result['stocks'] = [dict(compare_stock(stock, members.get(symbol), metrics.get(symbol) or {},
+                                           symbol in pending, prices, infos), ranks=standing.get(symbol, {}))
+                        for symbol, stock in selected.items()]
     return JSONResponse(result, headers=NO_STORE)
 
 
@@ -544,6 +547,13 @@ def candles_api(symbol: str, interval: str = '1d', extend: str = '0', adjusted: 
     except (OSError, ValueError, KeyError, TypeError):
         raise HTTPException(503, '가격 데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.') from None
     return JSONResponse(dict(symbol=stock['symbol'], name=stock['name'], **result), headers=NO_STORE)
+
+
+@router.get('/api/stocks/{symbol}/sector')
+def sector_api(symbol: str):
+    stock = find(symbol)
+    result = peers.standing(screener.read(), stock['symbol'])
+    return JSONResponse(dict(result, fields={key: screener.FIELDS[key] for key in peers.KEYS}), headers=NO_STORE)
 
 
 @router.get('/api/stocks/{symbol}/fundamentals')

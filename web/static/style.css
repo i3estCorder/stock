@@ -318,3 +318,17 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 .heatmap-scale{display:flex;justify-content:flex-end;gap:2px;margin:8px 0 0;font-size:11px}
 .heatmap-scale span{min-width:52px;padding:2px 6px;text-align:center;color:#111827}.heatmap-scale span.strong{color:#fff}
 @media(max-width:720px){.market-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.market-summary .market-card:first-child{grid-column:1/-1}.market-sector{grid-template-columns:minmax(0,1fr) 72px;grid-template-areas:"name value" "bar bar" "details details";padding:12px 14px}.market-card strong{font-size:19px}}
+.peer-groups{display:grid;gap:28px;margin-top:8px}
+.peer-group h3{font-size:15px;margin:0 0 6px}
+.peer-group ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.peer-row{display:grid;grid-template-columns:150px 96px minmax(80px,1fr) 170px 160px;grid-template-areas:"label value bar rank median";gap:4px 16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.peer-label{grid-area:label}
+.peer-value{grid-area:value;text-align:right;font-variant-numeric:tabular-nums}
+.peer-bar{grid-area:bar;position:relative;height:8px;border-radius:4px;background:linear-gradient(to right,#e6ebf2,#c9d6f2)}
+.peer-bar.empty{background:#eef1f5}
+.peer-marker{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border:2px solid #fff;border-radius:50%;background:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.peer-rank{grid-area:rank;font-variant-numeric:tabular-nums;word-break:keep-all}
+.peer-median{grid-area:median;font-size:13px;text-align:right;word-break:keep-all}
+#peer-link{display:inline-block;margin-top:16px}
+.sector-place{display:block;color:var(--muted);font-size:11px;font-weight:400;white-space:nowrap}
+@media(max-width:720px){.peer-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label value" "bar bar" "rank median";gap:6px 12px}.peer-bar{margin:4px 7px}.peer-median{font-size:12px}}
