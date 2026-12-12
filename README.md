@@ -19,6 +19,19 @@ python3 -m venv .venv
 
 [종목 분석](http://127.0.0.1:8000/stocks)에서 종목을 검색한다.
 
+### 서버 자동 실행
+
+직접 띄운 서버를 종료한 뒤 macOS 사용자 계정에 등록한다.
+
+```bash
+.venv/bin/python scripts/server.py install    # 등록하고 바로 시작
+.venv/bin/python scripts/server.py restart    # 코드를 바꾼 뒤 다시 시작
+.venv/bin/python scripts/server.py status     # 상태 확인
+.venv/bin/python scripts/server.py uninstall  # 해제 (서버도 멈춤)
+```
+
+로그인할 때 서버가 시작되며, 실행 중 종료되면 약 10초 안에 다시 시작한다. 로그는 `.cache/logs/server.log`에서 확인한다. 프로젝트 폴더나 `.venv`를 옮긴 뒤에는 새 위치에서 `install`을 다시 실행한다.
+
 ## 종목 차트
 
 분봉은 1, 3, 5, 10, 15, 30, 60분 중에서 선택한다. 토스 1분봉의 시각은 분의 끝이므로 N분봉은 종료 시각 T에 대해 (T-N, T]에 거래된 분봉을 합친다. 주봉은 ISO 주, 월봉과 연봉은 미국 거래일을 기준으로 묶고 첫 거래일을 표시한다. 1년 가격 범위는 최근 252개 일봉 기준이다.

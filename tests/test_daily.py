@@ -97,13 +97,13 @@ class DailyTests(unittest.TestCase):
             if args[0]=='bootstrap':loaded[0]=True
             return SimpleNamespace(returncode=0 if args[0]!='print' or loaded[0] else 1,stderr='')
         path=self.root/'Agents'/(daily.LABEL+'.plist')
-        with patch.object(daily,'launchctl',side_effect=launchctl),patch.object(daily,'ROOT',self.root):
+        with patch.object(daily.launchd,'launchctl',side_effect=launchctl),patch.object(daily,'ROOT',self.root):
             self.assertEqual(daily.install(),0);self.assertLess(calls.index('bootout'),calls.index('bootstrap'))
             value=plistlib.loads(path.read_bytes())
             self.assertEqual(value['ProgramArguments'],[str(self.root/'.venv/bin/python'),'-B',str(self.root/'scripts/daily.py'),'run'])
             self.assertEqual((value['StartCalendarInterval'],value['RunAtLoad']),(dict(Minute=5),True))
             self.assertEqual(daily.uninstall(),0);self.assertFalse(path.exists());self.assertEqual(daily.uninstall(),0)
-        with patch.object(daily,'launchctl',return_value=SimpleNamespace(returncode=5,stderr='거부')),patch.object(daily,'registered',return_value=False):
+        with patch.object(daily.launchd,'launchctl',return_value=SimpleNamespace(returncode=5,stderr='거부')),patch.object(daily.launchd,'registered',return_value=False):
             self.assertEqual(daily.install(),1)
 
 

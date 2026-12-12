@@ -4,12 +4,12 @@ import datetime as dt
 import os
 from pathlib import Path
 import plistlib
-import subprocess
 import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
+import launchd
 import screener
 
 LABEL = 'local.stock-analysis.daily'
@@ -56,35 +56,12 @@ def plist():
                 StandardOutPath='/dev/null', StandardErrorPath='/dev/null')
 
 
-def launchctl(*args):
-    return subprocess.run(['launchctl', *args], text=True, capture_output=True)
-
-
-def domain():
-    return f'gui/{os.getuid()}'
-
-
-def registered():
-    return launchctl('print', f'{domain()}/{LABEL}').returncode == 0
-
-
-def unload():
-    """Stop the current registration and wait until launchd has really let go of it."""
-    if not registered():
-        return
-    launchctl('bootout', f'{domain()}/{LABEL}')
-    for _ in range(50):
-        if not registered():
-            return
-        time.sleep(.1)
-
-
 def install():
     path = AGENTS/(LABEL+'.plist')
     AGENTS.mkdir(parents=True, exist_ok=True)
-    unload()
+    launchd.unload(LABEL)
     path.write_bytes(plistlib.dumps(plist()))
-    result = launchctl('bootstrap', domain(), str(path))
+    result = launchd.bootstrap(path)
     if result.returncode:
         print('자동 수집을 등록하지 못했습니다:', result.stderr.strip() or f'launchctl 오류 {result.returncode}')
         return 1
@@ -93,8 +70,8 @@ def install():
 
 
 def uninstall():
-    unload()
-    if registered():
+    launchd.unload(LABEL)
+    if launchd.registered(LABEL):
         print('자동 수집을 해제하지 못했습니다. 잠시 후 다시 시도해 주세요.')
         return 1
     (AGENTS/(LABEL+'.plist')).unlink(missing_ok=True)
@@ -104,7 +81,7 @@ def uninstall():
 
 def status():
     snapshot = screener.read()
-    print('자동 수집:', '등록됨' if registered() else '등록되지 않음')
+    print('자동 수집:', '등록됨' if launchd.registered(LABEL) else '등록되지 않음')
     print('데이터 거래일:', (snapshot or {}).get('requested_session') or '없음')
     print('수집 상태:', '진행 중' if screener.status()['running'] else '새로 수집할 데이터 있음' if screener.due(snapshot) else '최신')
     lines = log_file().read_text().splitlines() if log_file().exists() else []
