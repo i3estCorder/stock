@@ -1,5 +1,6 @@
 """S&P 500 and Nasdaq 100 screening table, collected in the background and kept as one snapshot file."""
 import datetime as dt
+from http.client import HTTPException
 import fcntl
 import json
 import math
@@ -9,6 +10,7 @@ import urllib.error
 from urllib.parse import urlencode
 import fundamentals
 import history
+import listings
 import stock_search
 import toss_api as toss
 from indicators import technical_values, TECHNICAL_FIELDS
@@ -234,6 +236,78 @@ def finite(value):
         return None
 
 
+def cover_cap(quote, info, cover):
+    return fundamentals.valuation(dict(cover_shares=cover), finite(quote.get('lastPrice')),
+                                   finite(info.get('sharesOutstanding')), quote.get('currency'),
+                                   info.get('securityType') == 'STOCK')['market_cap']
+
+
+def new_listings(listed, members, rows, access, quotes, member_infos):
+    today = dt.date.today()
+    dates = listings.recent(today)
+    # Some recent issuers omit the DEI taxonomy entirely, even on 10-Q filings.
+    missing = [item for item in rows if item.get('financials_note') and item['market_cap'] is None
+               and fundamentals.key(item['symbol']) in dates and item['price']]
+    for item in missing[:listings.MAX_DETAILS]:
+        details = listings.details(item['symbol'], today)
+        symbol = item['symbol']
+        item['market_cap'] = cover_cap(quotes.get(symbol, {}), member_infos.get(symbol, {}), details['shares'])
+    threshold = min((item['market_cap'] for item in rows if item.get('market_cap') and item['market_cap'] > 0), default=None)
+    if not threshold:
+        return []
+    keys = sorted((dates.keys() & listed.keys()) - members.keys(), key=lambda k: (dates[k], k), reverse=True)
+    stocks = {listed[k]['symbol']: listed[k] for k in keys[:listings.MAX_CANDIDATES]}
+    if not stocks:
+        return []
+    prices = batches('prices', list(stocks), access)
+    infos = batches('stocks', list(stocks), access)
+    estimates, unknown = {}, []
+    for symbol in stocks:
+        quote, info = prices.get(symbol, {}), infos.get(symbol, {})
+        price = finite(quote.get('lastPrice'))
+        if not price or price <= 0 or quote.get('currency') != 'USD':
+            continue
+        count = finite(info.get('sharesOutstanding'))
+        if count and count > 0:
+            estimates[symbol] = price*count
+        else:
+            unknown.append(symbol)
+    # Reserve slots for new tickers with no listed share count yet, newest first.
+    limit = max(0, listings.MAX_DETAILS-len(missing))
+    ranked = sorted(estimates, key=estimates.get, reverse=True)
+    candidates = unknown[:4] + ranked + unknown[4:]
+    additions = []
+    for symbol in candidates[:limit]:
+        stock, quote, info = stocks[symbol], prices[symbol], infos.get(symbol, {})
+        details = listings.details(symbol, today)
+        count = fundamentals.recent_shares(details['shares'], today)
+        price = finite(quote['lastPrice'])
+        if info.get('securityType') == 'DEPOSITARY_RECEIPT':
+            # Only use a receipt count corroborated by the listed quantity.
+            if not fundamentals.confirmed_listing(dict(cover_shares=details['shares']), finite(info.get('sharesOutstanding')), today):
+                continue
+        elif info.get('securityType') != 'STOCK':
+            continue
+        if count and price*count < threshold and estimates.get(symbol, 0) < threshold:
+            continue
+        try:
+            if not details['cik']:
+                raise fundamentals.Unavailable('SEC 등록 번호를 확인하지 못했습니다.')
+            time.sleep(SEC_PAUSE)
+            summary = fundamentals.load(symbol, FACTS_DAYS, listing_cik=details['cik'])
+            item = row(stock, [], summary, quote, info, sector=None)
+        except fundamentals.Unavailable as exc:
+            item = bare_row(stock, [], quote, str(exc))
+            item['market_cap'] = cover_cap(quote, info, exc.cover)
+        if item['market_cap'] is None and count:
+            item['market_cap'] = price*count
+        if item['market_cap'] is None or item['market_cap'] < threshold:
+            continue
+        item.update(sector=None, industry=None)
+        additions.append(item)
+    return additions
+
+
 def collect(progress):
     with LOCK:
         STATE.update(stage='financials', history_error=None)
@@ -252,7 +326,7 @@ def collect(progress):
             summaries[stock['symbol']] = fundamentals.load(stock['symbol'], FACTS_DAYS)
             streak = 0
         except fundamentals.Unavailable as exc:
-            without_financials[stock['symbol']] = str(exc)
+            without_financials[stock['symbol']] = exc
             streak = 0
         except (OSError, ValueError, KeyError, TypeError) as exc:
             if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 429):
@@ -277,7 +351,10 @@ def collect(progress):
             sector = sectors.get(fundamentals.key(symbol), {}).get('sector')
             indices = members[fundamentals.key(symbol)]
             if symbol in without_financials:
-                item = bare_row(stock, indices, quotes.get(symbol, {}), without_financials[symbol])
+                exc = without_financials[symbol]
+                quote = quotes.get(symbol, {})
+                item = bare_row(stock, indices, quote, str(exc))
+                item['market_cap'] = cover_cap(quote, infos.get(symbol, {}), exc.cover)
             else:
                 item = row(stock, indices, summaries[symbol], quotes[symbol], infos[symbol], sector)
             item.update(sectors.get(fundamentals.key(symbol), dict(sector=None, industry=None)))
@@ -286,6 +363,13 @@ def collect(progress):
             failed.append(symbol)
     if not rows:
         raise ValueError('수집한 종목이 없습니다. 잠시 후 다시 시도해 주세요.')
+    try:
+        additions = new_listings(listed, members, rows, access, quotes, infos)
+        rows.extend(additions)
+        without_financials.update({item['symbol']: item['financials_note'] for item in additions if item.get('financials_note')})
+    except (OSError, HTTPException, ValueError, KeyError, TypeError):
+        # Optional IPO data must never prevent publication of the index snapshot.
+        pass
     return dict(version=VERSION, updated=now().isoformat(), complete=False, stocks=rows,
                 without_financials=list(without_financials), failed=failed, price_failed=[])
 

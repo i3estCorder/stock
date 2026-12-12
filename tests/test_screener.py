@@ -20,12 +20,28 @@ def summary():
                 diluted_shares=10,net_income_ttm=dict(value=10),latest_equity=dict(value=50))
 
 
+class ListingTests(unittest.TestCase):
+    def test_ipo_sources_cached(self):
+        today = dt.date.today()
+        html = ('<table><tr><th>IPO Date</th><th>Symbol</th></tr>'
+                f'<tr><td>{today:%b %d, %Y}</td><td>NEW</td></tr>'
+                '<tr><td>Jan 01, 2000</td><td>OLD</td></tr></table>')
+        detail = 'ticker:"NEW",cik:"00123",lastUpdated:1796947200000,id:"sharesout",hover:"1,234"'
+        with tempfile.TemporaryDirectory() as tmp, patch.object(m.fundamentals, 'CACHE', Path(tmp)), \
+                patch.object(m.listings, 'page', side_effect=[html, html, detail]) as page:
+            for _ in range(2):
+                self.assertEqual(m.listings.recent(today), {'NEW': today.isoformat()})
+                self.assertEqual(m.listings.details('NEW', today)['shares']['value'], 1234)
+            self.assertEqual(page.call_count, 3)
+
+
 class ScreenerTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         listed=[dict(symbol=s,name=s) for s in ('AAA','BRK.B','NEW','OUTSIDE')]
         self.loads={'AAA':summary(),'BRK.B':summary(),'NEW':m.fundamentals.Unavailable('없음')}
-        self.settings=[patch.object(m.history,'FOLDER',Path(self.tmp.name)/'history'),
+        self.settings=[patch.object(m.listings,'recent',return_value={}),
+                       patch.object(m.history,'FOLDER',Path(self.tmp.name)/'history'),
                        patch.object(m,'SNAPSHOT',Path(self.tmp.name)/'screener.json'),
                        patch.object(m,'TECHNICAL_CACHE',Path(self.tmp.name)/'technicals'),
                        patch.object(m.fundamentals,'classifications',return_value={}),
@@ -41,7 +57,7 @@ class ScreenerTests(unittest.TestCase):
         for setting in reversed(self.settings):setting.stop()
         self.tmp.cleanup()
 
-    def load(self,symbol,days):
+    def load(self,symbol,days,**kwargs):
         value=self.loads[symbol]
         if isinstance(value,Exception):raise value
         return value
@@ -65,6 +81,44 @@ class ScreenerTests(unittest.TestCase):
         self.assertEqual((stock['market_cap'],stock['per'],stock['growth'],stock['stability']),(200,20,60,None))
         self.assertAlmostEqual(stock['revenue_growth'],.1)
         self.assertEqual((m.STATE['done'],m.STATE['total'],m.STATE['error']),(3,3,None))
+
+    def test_recent_listing_threshold_and_missing_cover(self):
+        date = dt.date.today().isoformat()
+        m.listings.recent.return_value = dict(NEW=date, OUTSIDE=date)
+        self.loads['OUTSIDE'] = m.fundamentals.Unavailable('연간 실적 없음')
+        details = dict(cik=123, shares=dict(value=10, end=date))
+        with patch.object(m.listings, 'details', return_value=details):
+            m.work()
+            data = m.read()
+            member, ipo = data['stocks'][-2:]
+            self.assertEqual((member['symbol'], member['market_cap']), ('NEW', 200))
+            self.assertEqual((ipo['symbol'], ipo['indices'], ipo['market_cap']), ('OUTSIDE', [], 200))
+            self.assertIsNone(ipo['per'])
+            self.assertEqual(data['without_financials'], ['NEW', 'OUTSIDE'])
+            m.fundamentals.load.assert_called_with('OUTSIDE', m.FACTS_DAYS, listing_cik=123)
+            m.listings.recent.return_value = dict(OUTSIDE=date)
+            details['shares']['value'] = 9
+            m.work()
+            self.assertEqual(len(m.read()['stocks']), 3)
+
+    def test_listing_network_failure(self):
+        m.listings.recent.side_effect = OSError('offline')
+        self.loads['NEW'].cover = dict(value=15, end=dt.date.today().isoformat())
+        m.work()
+        data = m.read()
+        self.assertTrue(data['complete'])
+        self.assertEqual([r['market_cap'] for r in data['stocks']], [200, 200, 300])
+
+    def test_partial_listing_failure_keeps_only_members(self):
+        date = dt.date.today().isoformat()
+        m.stock_search.catalog.return_value.append(dict(symbol='OTHER', name='Other'))
+        m.listings.recent.return_value = dict(OUTSIDE=date, OTHER=date)
+        self.loads['OUTSIDE'] = summary()
+        details = dict(cik=123, shares=dict(value=10, end=date))
+        with patch.object(m.listings, 'details', side_effect=[details, OSError('offline')]) as lookup:
+            m.work()
+        self.assertEqual(lookup.call_count, 2)
+        self.assertEqual([r['symbol'] for r in m.read()['stocks']], ['AAA', 'BRK.B', 'NEW'])
 
     def test_unavailable_and_foreign_currency_rows(self):
         self.loads['AAA']['currency'] = 'EUR'

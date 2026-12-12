@@ -23,7 +23,7 @@ WIKIDATA_URL = 'https://query.wikidata.org/sparql?format=json&query='
 TICKERS_URL = 'https://www.sec.gov/files/company_tickers.json'
 YEARS = 5
 # Bump when parsing changes so cached results are rebuilt.
-VERSION = 7  # 6 adds cover_shares, 7 adds quarters
+VERSION = 8  # Aggregate the latest cover counts across common share classes.
 # Nasdaq 100 members whose CIK Wikidata does not link to the ISIN. Checked against SEC tickers before use.
 KNOWN_CIKS = {'ALAB': 1736297, 'ARM': 1973239, 'ASML': 937966, 'CCEP': 1650107, 'CRWV': 1769628, 'FER': 1468522, 'TRI': 1075124}
 
@@ -78,6 +78,10 @@ US_PER_SHARE = (DIVIDEND_PS, DIVIDEND_CASH, EPS_TAGS, SHARES_TAG)
 
 class Unavailable(ValueError):
     """Financials cannot be shown for this stock; the message is safe for the page."""
+
+    def __init__(self, message, cover=None):
+        super().__init__(message)
+        self.cover = cover
 
 
 def day(value):
@@ -294,7 +298,7 @@ def merge_predecessor(successor, predecessor):
     return successor
 
 
-def load(symbol, days=1, *, cache_only=False):
+def load(symbol, days=1, *, cache_only=False, listing_cik=None):
     """In cache-only mode return the last stored summary regardless of age, without downloading."""
     with LOCK:
         path = CACHE/f'facts-v{VERSION}'/(key(symbol)+'.json')
@@ -302,17 +306,23 @@ def load(symbol, days=1, *, cache_only=False):
         if cached is not None or cache_only:
             return cached
         try:
-            cik = find_cik(symbol)
+            cik = listing_cik or find_cik(symbol)
             if cik is None:
                 if sec_contact():
                     raise Unavailable('SEC 목록에서 이 종목을 찾지 못했습니다. 가격 차트만 볼 수 있습니다.')
                 raise Unavailable('현재 재무 정보는 S&P 500과 나스닥 100 종목만 지원합니다. 다른 미국 종목까지 보려면 .env에 SEC_CONTACT를 설정하세요.')
-            agent = ' '.join(['StockAnalysis/1.0', sec_contact()]).strip()
+            agent = 'StockAnalysis/1.0' if listing_cik else ' '.join(['StockAnalysis/1.0', sec_contact()]).strip()
             data = json.loads(download(FACTS_URL.format(cik), agent))
             predecessor = PREDECESSOR_CIKS.get(key(symbol))
             if predecessor and predecessor != cik:
                 merge_predecessor(data, json.loads(download(FACTS_URL.format(predecessor), agent)))
-            result = summarize(data)
+            if listing_cik and int(data['cik']) != listing_cik:
+                raise ValueError('공시 법인 번호가 일치하지 않습니다.')
+            try:
+                result = summarize(data)
+            except Unavailable as exc:
+                exc.cover = cover_shares(data.get('facts', {}))
+                raise
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 raise Unavailable('SEC에 등록된 재무 데이터가 없습니다.') from None
@@ -597,15 +607,17 @@ COVER_AGE = 200  # days a cover page share count stays usable
 
 
 def cover_shares(facts):
-    """Shares outstanding from the cover page of the latest filing, only when it reports a single class."""
+    """Use the latest cover from any form, including quarterly reports and prospectuses."""
     items = [item for item in facts.get('dei', {}).get('EntityCommonStockSharesOutstanding', {}).get('units', {}).get('shares', [])
              if finite(item.get('val')) and item['val'] > 0 and item.get('filed') and item.get('end')]
     if not items:
         return None
     filed = max(item['filed'] for item in items)
     latest = [item for item in items if item['filed'] == filed]
-    # Several values on one filing are separate share classes whose conversion ratios are unknown.
-    return dict(value=latest[0]['val'], end=latest[0]['end']) if len(latest) == 1 else None
+    end = max(item['end'] for item in latest)
+    # Assume 1:1 economic rights for Class A/B. Do not add prior comparative dates.
+    counts = [item['val'] for item in latest if item['end'] == end]
+    return dict(value=sum(counts), end=end)
 
 
 # ---------- quarters ----------
@@ -857,14 +869,18 @@ def score(years):
 
 # ---------- valuation ----------
 
-def confirmed_listing(summary, listed_shares, today=None):
-    """True when a recent single class cover page count agrees with the Toss listed share count within 5%."""
-    cover = summary.get('cover_shares')
+def recent_shares(cover, today=None):
     try:
-        age = ((today or dt.date.today())-dt.date.fromisoformat(cover['end'])).days
+        age = ((today or dt.date.today())-day(cover['end'])).days
+        count = finite(cover['value'])
     except (TypeError, KeyError, ValueError):
-        return False
-    return bool(listed_shares) and 0 <= age <= COVER_AGE and finite(cover.get('value')) and .95 <= listed_shares/cover['value'] <= 1.05
+        return None
+    return count if 0 <= age <= COVER_AGE and count and count > 0 else None
+
+
+def confirmed_listing(summary, listed_shares, today=None):
+    count = recent_shares(summary.get('cover_shares'), today)
+    return bool(count and listed_shares and .95 <= listed_shares/count <= 1.05)
 
 
 def valuation(summary, price, listed_shares, currency='USD', ordinary=True, today=None):
@@ -874,6 +890,12 @@ def valuation(summary, price, listed_shares, currency='USD', ordinary=True, toda
     empty = dict(market_cap=None, per=None, pbr=None, note=None, multiples=True)
     if currency != 'USD' or not ordinary:
         return dict(empty, note='ADR은 주식 교환 비율이 달라 시가총액과 배수를 계산하지 않습니다.')
+    if not summary.get('years') and 'net_income_ttm' not in summary:
+        count = recent_shares(summary.get('cover_shares'), today)
+        if price and price > 0 and count:
+            return dict(empty, market_cap=price*count, multiples=False,
+                        note='연간 실적이 없어 최근 발행 주식 수로 시가총액만 계산했습니다.')
+        return dict(empty, multiples=False, note='최근 발행 주식 수를 확인하지 못했습니다.')
     if not price or not listed_shares:
         return dict(empty, note='주식 수 정보가 부족해 배수를 계산하지 않습니다.')
     diluted = summary['diluted_shares']

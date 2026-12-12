@@ -81,11 +81,25 @@ class FundamentalsTests(unittest.TestCase):
         for shares in (40,1):self.assertIsNone(m.valuation(summary,20,shares)['per'])
         self.assertIn('ADR',m.valuation(summary,20,10,ordinary=False)['note'])
 
+    def test_cover_without_annual_report(self):
+        import json
+        today = m.dt.date(2026, 12, 12)
+        for form in ('10-Q', '424B4'):
+            item = dict(form=form, val=15, filed='2026-11-01', end='2026-10-30')
+            data = dict(cik=123, facts=dict(dei=dict(EntityCommonStockSharesOutstanding=dict(units=dict(shares=[item])))))
+            with tempfile.TemporaryDirectory() as tmp, patch.object(m, 'CACHE', Path(tmp)), patch.object(m, 'download', return_value=json.dumps(data)):
+                with self.assertRaises(m.Unavailable) as error:
+                    m.load('NEW', listing_cik=123)
+            summary = dict(cover_shares=error.exception.cover)
+            value = m.valuation(summary, 20, 10, today=today)
+            self.assertEqual((value['market_cap'], value['multiples'], value['per'], value['pbr']), (300, False, None, None))
+            self.assertIsNone(m.valuation(summary, 20, 10, today=today+m.dt.timedelta(days=201))['market_cap'])
+
     def test_cover_page_share_count(self):
         dei=lambda *items:{'dei':{'EntityCommonStockSharesOutstanding':{'units':{'shares':[dict(val=v,end=e,filed=f) for v,e,f in items]}}}}
         self.assertEqual(m.cover_shares(dei((90,'2025-04-20','2025-05-01'),(100,'2026-10-30','2026-11-05'))),dict(value=100,end='2026-10-30'))
-        # Two classes on the latest filing: their conversion is unknown, so no count.
-        self.assertIsNone(m.cover_shares(dei((100,'2026-10-30','2026-11-05'),(5,'2026-10-30','2026-11-05'))))
+        classes = dei((100,'2026-10-30','2026-11-05'),(5,'2026-10-30','2026-11-05'))
+        self.assertEqual(m.cover_shares(classes),dict(value=105,end='2026-10-30'))
         self.assertIsNone(m.cover_shares({}))
         today=m.dt.date(2026,12,12)
         summary=dict(self.full(),diluted_shares=None,cover_shares=dict(value=10,end='2026-10-30'))
