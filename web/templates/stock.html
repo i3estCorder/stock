@@ -18,6 +18,8 @@
 
 <section class="stock-section" aria-labelledby="results-title" id="results-section" hidden><h2 id="results-title">연간 실적</h2><p id="results-period"></p><div id="results-charts" class="results-charts"></div><div class="table-scroll"><table class="matches-table results-table"><caption class="sr-only">회계연도별 실적</caption><thead id="results-head"></thead><tbody id="results-body"></tbody></table></div><p class="muted results-source">단위 10억 <span id="results-unit">달러</span>. "-"는 공시에서 해당 항목을 찾지 못한 해입니다. <a class="text-link" id="sec-link" target="_blank" rel="noopener">SEC 연간 보고서 보기</a></p></section>
 
+<section class="stock-section" aria-labelledby="quarters-title" id="quarters-section" hidden><h2 id="quarters-title">분기 실적</h2><p>최근 8개 분기입니다. 1~3분기는 분기 보고서의 3개월 값이고, 4분기는 따로 공시하지 않는 회사가 많아 연간 값에서 9개월 누적 값을 빼서 계산합니다. 전년 대비는 같은 공시에 함께 실린 1년 전 값과 비교해, 실적 재작성 전후가 섞이지 않게 했습니다.</p><div class="table-scroll"><table class="matches-table quarters-table"><caption class="sr-only">분기별 실적</caption><thead><tr><th scope="col">분기 말</th><th scope="col" class="number">매출</th><th scope="col" class="number">영업이익</th><th scope="col" class="number">순이익</th><th scope="col" class="number">EPS</th></tr></thead><tbody id="quarters-body"></tbody></table></div><p class="muted results-source">단위 10억 <span id="quarters-unit">달러</span>, EPS는 희석 주당순이익입니다. "-"는 공시에서 값을 찾지 못했거나 기준이 달라 계산하지 않은 경우입니다.</p></section>
+
 <section class="stock-section" aria-labelledby="stock-chart-title"><h2 id="stock-chart-title">가격 차트</h2>
 <div class="market-chart" id="market-chart">
 <div class="chart-toolbar"><output id="bar-readout"></output><button type="button" id="open-settings" aria-haspopup="dialog">지표 설정</button><button type="button" id="fullscreen-chart">전체 화면</button></div>
@@ -35,4 +37,4 @@
 </div>
 {% endif %}
 {% endblock %}
-{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=62"></script><script src="/static/chart_registry.js?v=62"></script><script src="/static/chart_settings.js?v=62"></script><script src="/static/stock_chart.js?v=62"></script><script src="/static/stock.js?v=53"></script><script src="/static/fields.js?v=2"></script><script src="/static/sector_rank.js?v=2"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=62"></script><script src="/static/chart_registry.js?v=62"></script><script src="/static/chart_settings.js?v=62"></script><script src="/static/stock_chart.js?v=62"></script><script src="/static/quarters.js?v=1"></script><script src="/static/stock.js?v=54"></script><script src="/static/fields.js?v=2"></script><script src="/static/sector_rank.js?v=2"></script>{% endif %}{% endblock %}

@@ -23,7 +23,7 @@ WIKIDATA_URL = 'https://query.wikidata.org/sparql?format=json&query='
 TICKERS_URL = 'https://www.sec.gov/files/company_tickers.json'
 YEARS = 5
 # Bump when parsing changes so cached results are rebuilt.
-VERSION = 6  # 6 adds cover_shares
+VERSION = 7  # 6 adds cover_shares, 7 adds quarters
 # Nasdaq 100 members whose CIK Wikidata does not link to the ISIN. Checked against SEC tickers before use.
 KNOWN_CIKS = {'ALAB': 1736297, 'ARM': 1973239, 'ASML': 937966, 'CCEP': 1650107, 'CRWV': 1769628, 'FER': 1468522, 'TRI': 1075124}
 
@@ -608,6 +608,133 @@ def cover_shares(facts):
     return dict(value=latest[0]['val'], end=latest[0]['end']) if len(latest) == 1 else None
 
 
+# ---------- quarters ----------
+
+QUARTERS = 8
+# First nine months: 36 weeks (252 days) for 12/12/12/16 week retailers such as COST, up to about 290 days.
+NINE = (245, 290)
+PAIR_DAYS = 200  # a year and its first nine months must come from filings this close to share one basis
+
+
+def filings(gaap, concept, unit='USD'):
+    """Every filed value with a start date, including the comparative columns of later filings."""
+    return [item for item in gaap.get(concept, {}).get('units', {}).get(unit, [])
+            if item.get('form') in REPORT_FORMS and item.get('start') and item.get('accn')]
+
+
+def year_before(items, accn, end, low, high):
+    """Value for the period ending about a year before `end` within the same filing, so both share one basis."""
+    target = day(end)-dt.timedelta(days=365)
+    return next((item['val'] for item in items if item['accn'] == accn and low <= length(item) <= high
+                 and near(day(item['end']), target, 10)), None)
+
+
+def quarterly(items):
+    """{end: dict(value, prior, derived)} for three month periods.
+
+    prior is the year earlier value from the same filing. A missing fourth quarter is the year minus its first nine
+    months, using a pair of filings close enough in time to be on the same basis."""
+    ordered = sorted(items, key=lambda item: item['filed'])
+    latest = {(item['start'], item['end']): item for item in ordered}
+    result = {}
+    for (start, end), item in latest.items():
+        if 80 <= length(item) <= 100:
+            # Growth comes from the newest filing that carries the quarter and the year before side by side.
+            pair = next(((other['val'], prior) for other in reversed(ordered) if (other['start'], other['end']) == (start, end)
+                         and (prior := year_before(items, other['accn'], end, 80, 100)) is not None), (None, None))
+            result[end] = dict(value=item['val'], base=pair[0], prior=pair[1], derived=False)
+    for (start, end), year in latest.items():
+        if not 350 <= length(year) <= 380 or any(near(day(other), day(end), 3) for other in result):
+            continue
+        years = [item for item in items if (item['start'], item['end']) == (start, end)]
+        nines = [item for item in items if near(day(item['start']), day(start), 3) and NINE[0] <= length(item) <= NINE[1] and item['end'] < end]
+        pairs = [(whole, nine) for whole in years for nine in nines
+                 if 0 <= (day(whole['filed'])-day(nine['filed'])).days <= PAIR_DAYS]
+        if not pairs:
+            continue
+        def prior_of(pair):
+            whole, nine = pair
+            prior_year = year_before(items, whole['accn'], end, 350, 380)
+            prior_nine = year_before(items, nine['accn'], nine['end'], *NINE)
+            return prior_year-prior_nine if None not in (prior_year, prior_nine) else None
+        pairs.sort(key=lambda pair: (pair[0]['filed'], pair[1]['filed']), reverse=True)
+        whole, nine = pairs[0]
+        # The newest pair gives the value; growth uses the newest pair that also carries the year before.
+        compared = next(((pair, prior) for pair in pairs if (prior := prior_of(pair)) is not None), None)
+        base, prior = (compared[0][0]['val']-compared[0][1]['val'], compared[1]) if compared else (None, None)
+        result[end] = dict(value=whole['val']-nine['val'], base=base, prior=prior, derived=True)
+    return result
+
+
+def first_quarterly(gaap, concepts, currency):
+    """First concept with a value for each quarter, like the yearly flows."""
+    merged = {}
+    for concept in concepts:
+        for end, value in quarterly(filings(gaap, concept, currency)).items():
+            merged.setdefault(end, value)
+    return merged
+
+
+def quarterly_revenue(gaap, currency):
+    """Largest revenue tag per quarter, skipping contract revenue that is only part of a bank or insurer total."""
+    sources = {concept: quarterly(filings(gaap, concept, currency)) for concept in REVENUE}
+    fallback = quarterly(filings(gaap, REVENUE_WITH_TAX, currency))
+    others = [quarterly(filings(gaap, concept, currency)) for concept in OUTSIDE_CONTRACTS]
+    result = {}
+    for end in sorted({end for values in sources.values() for end in values} | set(fallback)):
+        options = [(sources[concept][end], concept) for concept in REVENUE if end in sources[concept]]
+        value, concept = max(options, key=lambda option: option[0]['value']) if options else (fallback[end], REVENUE_WITH_TAX)
+        if concept in CONTRACT_ONLY and any(end in values and values[end]['value'] > .2*value['value'] for values in others):
+            value = dict(value, value=None, base=None, prior=None)
+        result[end] = value
+    return result
+
+
+def quarterly_eps(gaap, currency, income):
+    """Reported three month diluted EPS, kept only when it agrees with net income / diluted shares of the quarter."""
+    shares = {item['end']: item['val'] for item in records(gaap, SHARES_TAG, 'shares')
+              if item.get('start') and 80 <= length(item) <= 100 and item['val']}
+    result, rejected = {}, set()
+    for tag in EPS_TAGS:
+        for end, item in quarterly(filings(gaap, tag, currency+'/shares')).items():
+            if item['derived'] or end in result:
+                continue
+            net, count = income.get(end, {}).get('value'), shares.get(end)
+            if net is not None and count and abs(net/count-item['value']) > max(.02, .1*abs(item['value'])):
+                rejected.add(end)
+                continue
+            result[end] = item
+    for end, item in result.items():
+        # No growth against a year earlier quarter whose EPS failed the same check.
+        if any(abs((day(end)-day(other)).days-365) <= 10 for other in rejected):
+            result[end] = dict(item, prior=None)
+    return result
+
+
+def change(item):
+    return item['base']/item['prior']-1 if item and None not in (item['value'], item['base'], item['prior']) and item['prior'] > 0 else None
+
+
+def quarters(gaap, currency):
+    """Last QUARTERS quarters of revenue, operating income, net income and diluted EPS with growth on a year earlier."""
+    figures = dict(revenue=quarterly_revenue(gaap, currency),
+                   operating_income=first_quarterly(gaap, FLOWS['operating_income'], currency),
+                   net_income=first_quarterly(gaap, FLOWS['net_income'], currency))
+    figures['eps'] = quarterly_eps(gaap, currency, figures['net_income'])
+    ends = sorted(set(figures['revenue']) | set(figures['net_income']))[-QUARTERS:]
+    rows = []
+    for end in ends:
+        row = dict(end=end, derived=any(figures[name].get(end, {}).get('derived') for name in figures))
+        for name, values in figures.items():
+            item = values.get(end)
+            row[name], row[name+'_growth'] = (item['value'] if item else None), change(item)
+        # A derived quarter below zero means the pair of filings still disagreed.
+        if row['derived'] and row['revenue'] is not None and row['revenue'] < 0:
+            row.update(revenue=None, revenue_growth=None)
+        rows.append(row)
+    return rows
+
+
 def summarize(data):
     facts = data.get('facts', {})
     for taxonomy, flow_tags, balance_tags, share_tags in (
@@ -653,7 +780,8 @@ def summarize(data):
     tags.update({tag: records(gaap, tag, currency) for tag in dividend_cash+PREFERRED_DIVIDENDS})
     tags[shares_tag] = diluted
     result = dict(company=data.get('entityName', ''), currency=currency, taxonomy=taxonomy, years=years, net_income_ttm=ttm, latest_equity=equity,
-                  diluted_shares=shares, cover_shares=cover_shares(facts), scores=score(years), per_share_data=tags)
+                  diluted_shares=shares, cover_shares=cover_shares(facts), scores=score(years), per_share_data=tags,
+                  quarters=quarters(gaap, currency) if taxonomy == 'us-gaap' else [])
     verified = per_share(result)
     for year, extra in zip(years, verified.pop('years')):
         year.update({name: extra[name] for name in ('eps', 'dps', 'diluted_shares')})

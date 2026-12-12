@@ -71,7 +71,7 @@
 
   get(`/api/stocks/${path}/fundamentals`).then(data => {
     document.getElementById('fundamentals-status').hidden = true;
-    showScores(data.scores); showResults(data);
+    showScores(data.scores); showResults(data); window.showQuarters(data);
     const value = data.valuation, cap = value.market_cap, note = document.getElementById('valuation-note');
     text('fact-cap', missing(cap) ? '-' : cap >= 1e12 ? `$${(cap / 1e12).toFixed(2)}T` : `$${billions(cap)}B`);
     // An empty multiple means a loss or negative equity only when multiples were calculated at all.

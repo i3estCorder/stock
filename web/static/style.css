@@ -332,3 +332,8 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 #peer-link{display:inline-block;margin-top:16px}
 .sector-place{display:block;color:var(--muted);font-size:11px;font-weight:400;white-space:nowrap}
 @media(max-width:720px){.peer-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label value" "bar bar" "rank median";gap:6px 12px}.peer-bar{margin:4px 7px}.peer-median{font-size:12px}}
+.quarters-table td,.quarters-table th{vertical-align:top}
+.quarters-table small{display:block;font-size:11px;font-weight:400;white-space:nowrap}
+.quarter-derived{color:var(--muted)}
+.quarter-growth{color:var(--muted)}.quarter-growth.up{color:#d62839}.quarter-growth.down{color:#1b64da}
+@media(max-width:620px){.quarters-table{font-size:12px}.quarters-table th,.quarters-table td{padding-left:6px;padding-right:6px}.quarters-table small{font-size:10px;white-space:normal;word-break:keep-all}}
