@@ -52,7 +52,7 @@
       document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
       if (selected && focus) tab.focus();
     }
-    const stock = element('th', '종목'), sector = element('th', '섹터'); stock.scope = sector.scope = 'col'; headers.replaceChildren(stock, sector);
+    const stock = element('th', '순위 / 종목'), sector = element('th', '섹터'); stock.scope = sector.scope = 'col'; headers.replaceChildren(stock, sector);
     for (const key of groups.find(item => item.key === group).fields) {
       const head = element('th', undefined, 'number'), button = element('button', fields[key].label, 'sort-button');
       head.scope = 'col'; head.dataset.column = key; button.type = 'button';
@@ -275,6 +275,16 @@
     });
     return box;
   }
+  const capRanks = new Map();
+  function rankByCap(snapshot) {
+    capRanks.clear();
+    const ranked = snapshot.filter(stock => !missing(stock.market_cap)).sort((a, b) => b.market_cap - a.market_cap);
+    let rank = 0;
+    ranked.forEach((stock, index) => {
+      if (!index || stock.market_cap !== ranked[index - 1].market_cap) rank = index + 1;
+      capRanks.set(stock.symbol, rank);
+    });
+  }
   function show() {
     selectionBar();
     showConditions();
@@ -290,7 +300,13 @@
     body.replaceChildren(...found.map(stock => {
       const row = element('tr'), head = element('th'), link = element('a', undefined, 'match-select');
       if (stock.financials_note) head.title = stock.financials_note;
-      head.scope = 'row'; link.href = '/stocks/' + encodeURIComponent(stock.symbol); link.append(element('strong', stock.name), element('span', stock.symbol)); head.append(compareBox(stock), link);
+      const capRank = capRanks.get(stock.symbol), rank = element('span', capRank ?? '', 'cap-rank');
+      if (capRank) {
+        rank.title = '시가총액 ' + capRank + '위';
+        rank.setAttribute('aria-label', rank.title);
+      }
+      head.scope = 'row'; link.href = '/stocks/' + encodeURIComponent(stock.symbol);
+      link.append(rank, element('strong', stock.name), element('span', stock.symbol)); head.append(compareBox(stock), link);
       if (tracked?.previous && tracked.change.entered.some(entry => entry.symbol === stock.symbol)) link.append(element('span', '신규 편입', 'new-badge'));
       const run = tracked?.change.streaks[stock.symbol];
       if (run?.days) head.title = [head.title, `${run.since}부터 ${run.days}거래일${run.capped ? ' 이상' : ''} 연속 조건 충족`].filter(Boolean).join(' ');
@@ -331,7 +347,7 @@
       const data = await request('/api/screener');
       if (data.updated !== updated) {
         if (updated !== null) loadChanges();
-        stocks = data.stocks; updated = data.updated; requestedSession = data.requested_session;
+        stocks = data.stocks; rankByCap(stocks); updated = data.updated; requestedSession = data.requested_session;
         // Pending URL selections survive until real snapshot options are available.
         loaded = updated !== null; updateSelects();
         const notes = [];

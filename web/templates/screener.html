@@ -47,7 +47,7 @@
 <div id="compare-bar" class="screener-buttons" hidden><span id="compare-count"></span><button type="button" id="compare-go">비교하기</button><button type="button" id="compare-clear">선택 해제</button></div>
 <p class="screener-count" id="screener-count" role="status"></p>
 <div class="table-scroll"><table class="matches-table screener-table"><caption class="sr-only">조건에 맞는 종목</caption><thead><tr id="screener-headers">
-<th scope="col">종목</th><th scope="col">섹터</th>
+<th scope="col">순위 / 종목</th><th scope="col">섹터</th>
 {% for key in groups[0].fields %}<th scope="col" class="number" data-column="{{ key }}"><button type="button" class="sort-button">{{ fields[key].label }}</button></th>{% endfor %}
 </tr></thead><tbody id="screener-body"></tbody></table></div>
 <p class="muted screener-note">열 제목을 누르면 정렬됩니다. "-"는 순손실이거나 자료가 없거나 비교 기준이 바뀌어 계산하지 않은 값이며, 그 항목에 조건을 걸면 결과에서 제외됩니다. <span id="screener-excluded"></span></p>
@@ -60,4 +60,4 @@
 </div>
 <script type="application/json" id="screener-definitions">{{ {'groups': groups, 'fields': fields}|tojson }}</script>
 {% endblock %}
-{% block scripts %}<script src="/static/fields.js?v=2"></script><script src="/static/screener.js?v=6"></script>{% endblock %}
+{% block scripts %}<script src="/static/fields.js?v=2"></script><script src="/static/screener.js?v=7"></script>{% endblock %}

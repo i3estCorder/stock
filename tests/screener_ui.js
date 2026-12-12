@@ -94,10 +94,10 @@ function preset(index) { ids['screener-presets'].children[index].dispatch('click
   tab('value').dispatch('click');
   const perHead = ids['screener-headers'].children.find(node => node.dataset.column === 'per');
   perHead.children[0].dispatch('click'); assert.equal(perHead.getAttribute('aria-sort'), 'ascending');
-  assert.equal(ids['screener-body'].children.at(-1).children[0].textContent, 'BB');
+  assert.equal(ids['screener-body'].children.at(-1).children[0].textContent, '1BB');
   perHead.children[0].dispatch('click'); assert.equal(perHead.getAttribute('aria-sort'), 'descending');
-  assert.equal(ids['screener-body'].children.at(-1).children[0].textContent, 'BB');
-  assert.equal(ids['screener-body'].children[0].children[0].textContent, '<unsafe>A');
+  assert.equal(ids['screener-body'].children.at(-1).children[0].textContent, '1BB');
+  assert.equal(ids['screener-body'].children[0].children[0].textContent, '1<unsafe>A');
   tab('value').dispatch('keydown', { key: 'End' }); assert.equal(document.activeElement, tab('technical')); assert.equal(tab('technical').tabIndex, 0);
   assert.ok(tabs.filter(node => node !== tab('technical')).every(node => node.tabIndex === -1));
   tab('technical').dispatch('keydown', { key: 'Home' }); assert.equal(document.activeElement, tab('basic'));
@@ -182,7 +182,7 @@ function preset(index) { ids['screener-presets'].children[index].dispatch('click
   accepted = true; list.children[0].children[1].dispatch('click'); await settle();
   assert.equal(writes.at(-1)[0], endpoint + '?name=' + encodeURIComponent(title)); assert.equal(writes.at(-1)[1].method, 'DELETE');
   clear(); tab('value').dispatch('click');
-  const bare = () => ids['screener-body'].children.find(row => row.children[0].textContent === 'BB');
+  const bare = () => ids['screener-body'].children.find(row => row.children[0].textContent.endsWith('BB'));
   assert.equal(bare().children[0].title, otherStock.financials_note);
   const perColumn = ids['screener-headers'].children.findIndex(head => head.dataset.column === 'per');
   assert.equal(bare().children[perColumn].textContent, '-');
@@ -219,5 +219,25 @@ function preset(index) { ids['screener-presets'].children[index].dispatch('click
   assert.match(panel, /자료 문제로 빠짐 1개.*오늘 수집 결과에 없습니다/);
   // Leaving the saved condition hides the panel.
   button.dispatch('click'); assert.equal(ids['saved-changes'].hidden, true);
+  // A fresh, unfiltered snapshot uses competition ranks, independent of the displayed order.
+  location.search = '';
+  ids['screener-presets'].replaceChildren();
+  const ranked = [['C', 50, 3], ['D', null, 4], ['B', 100, 2], ['A', 100, 1]].map(([symbol, market_cap, price]) =>
+    ({ ...baseStock, symbol, name: symbol, market_cap, price }));
+  const originalFetch = context.fetch;
+  context.fetch = async (url, options) => {
+    const response = await originalFetch(url, options);
+    if (url !== '/api/screener') return response;
+    const snapshot = await response.json();
+    return { ok: true, json: async () => ({ ...snapshot, stocks: ranked }) };
+  };
+  vm.runInNewContext(fs.readFileSync('web/static/screener.js', 'utf8'), context); await settle();
+  const ranks = () => Array.from(ids['screener-body'].children, row => row.children[0].textContent);
+  assert.deepEqual(ranks(), ['1AA', '1BB', '3CC', 'DD']);
+  assert.equal(ids['screener-body'].children[2].children[0].children[1].children[0].title, '시가총액 3위');
+  ids['screener-headers'].children.find(head => head.dataset.column === 'price').children[0].dispatch('click');
+  assert.deepEqual(ranks(), ['DD', '3CC', '1BB', '1AA']);
+  edit('price_min', '3');
+  assert.deepEqual(ranks(), ['DD', '3CC']);
   console.log('Screen state checks passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
