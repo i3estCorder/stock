@@ -211,10 +211,18 @@ def row(stock, indices, summary, quote, info, sector=None):
     result.update({name: verified.get(name) for name in ('dps', 'eps', 'payout_ratio', 'dividend_growth',
                                                        'dividend_growth_1y', 'eps_growth', 'eps_growth_1y')})
     result['dividend_yield'] = ratio(result['dps'], price) if quote['currency'] == 'USD' and info['securityType'] == 'STOCK' else None
+    if summary.get('currency', 'USD') != 'USD':
+        for name in ('psr', 'fcf_yield', 'dividend_yield', 'dps', 'eps'):
+            result[name] = None
     if result['dividend_yield'] is not None and result['dividend_yield'] > .25:
         for name in ('dividend_yield', 'dps', 'payout_ratio', 'dividend_growth', 'dividend_growth_1y'):
             result[name] = None
     return {name: finite(value) if name in FIELDS else value for name, value in result.items()}
+
+
+def bare_row(stock, indices, quote, note):
+    return dict.fromkeys(FIELDS) | dict(symbol=stock['symbol'], name=stock['name'], indices=indices,
+                                        price=finite(quote.get('lastPrice')), financials_note=note)
 
 
 def finite(value):
@@ -236,14 +244,14 @@ def collect(progress):
     stocks = [listed[symbol] for symbol in members if symbol in listed]
     sectors = fundamentals.classifications()
     progress(0, len(stocks))
-    summaries, without_financials, failed, streak = {}, [], [], 0
+    summaries, without_financials, failed, streak = {}, {}, [], 0
     for index, stock in enumerate(stocks, 1):
         started = time.monotonic()
         try:
             summaries[stock['symbol']] = fundamentals.load(stock['symbol'], FACTS_DAYS)
             streak = 0
-        except fundamentals.Unavailable:
-            without_financials.append(stock['symbol'])
+        except fundamentals.Unavailable as exc:
+            without_financials[stock['symbol']] = str(exc)
             streak = 0
         except (OSError, ValueError, KeyError, TypeError) as exc:
             if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 429):
@@ -257,16 +265,20 @@ def collect(progress):
             time.sleep(SEC_PAUSE)
         progress(index, len(stocks))
     access = toss.token()
-    symbols = list(summaries)
+    symbols = [stock['symbol'] for stock in stocks]
     quotes, infos = batches('prices', symbols, access), batches('stocks', symbols, access)
     rows = []
     for stock in stocks:
         symbol = stock['symbol']
-        if symbol not in summaries:
+        if symbol not in summaries and symbol not in without_financials:
             continue
         try:
             sector = sectors.get(fundamentals.key(symbol), {}).get('sector')
-            item = row(stock, members[fundamentals.key(symbol)], summaries[symbol], quotes[symbol], infos[symbol], sector)
+            indices = members[fundamentals.key(symbol)]
+            if symbol in without_financials:
+                item = bare_row(stock, indices, quotes.get(symbol, {}), without_financials[symbol])
+            else:
+                item = row(stock, indices, summaries[symbol], quotes[symbol], infos[symbol], sector)
             item.update(sectors.get(fundamentals.key(symbol), dict(sector=None, industry=None)))
             rows.append(item)
         except (ValueError, KeyError, TypeError):
@@ -274,7 +286,7 @@ def collect(progress):
     if not rows:
         raise ValueError('수집한 종목이 없습니다. 잠시 후 다시 시도해 주세요.')
     return dict(version=VERSION, updated=now().isoformat(), complete=False, stocks=rows,
-                without_financials=without_financials, failed=failed, price_failed=[])
+                without_financials=list(without_financials), failed=failed, price_failed=[])
 
 
 def technical_path(symbol):

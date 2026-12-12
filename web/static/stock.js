@@ -38,15 +38,17 @@
   const measures = [['revenue', '매출'], ['operating_income', '영업이익'], ['net_income', '순이익'], ['free_cash', '잉여현금흐름']];
   function showResults(data) {
     const years = data.years, label = year => year.end.slice(0, 7).replace('-', '.');
-    text('results-period', `${data.company}, ${label(years[0])} ~ ${label(years.at(-1))} 결산. 그래프마다 눈금이 다릅니다.` + years.slice(1).filter(y => y.revenue_comparable === false).map(y => ` ${label(y)}부터 매출이 새 기준으로 재작성되어 그 이전 매출과 직접 비교할 수 없습니다.`).join(''));
+    const foreign = data.currency && data.currency !== 'USD', unit = foreign ? data.currency : '달러';
+    text('results-unit', unit);
+    text('results-period', `${data.company}, ${label(years[0])} ~ ${label(years.at(-1))} 결산. 그래프마다 눈금이 다릅니다.` + (foreign ? ` 금액은 ${unit} 기준입니다.` : '') + years.slice(1).filter(y => y.revenue_comparable === false).map(y => ` ${label(y)}부터 매출이 새 기준으로 재작성되어 그 이전 매출과 직접 비교할 수 없습니다.`).join(''));
     document.getElementById('results-charts').replaceChildren(...measures.filter(([name]) => years.some(y => !missing(y[name]))).map(([name, title]) => {
       const figure = element('figure', 'result-chart'), caption = element('figcaption', '', title), plot = element('div', 'bars-plot'), readout = element('span');
       const values = years.map(y => y[name] ?? 0), high = Math.max(0, ...values), low = Math.min(0, ...values), span = high - low || 1;
       const latest = years.findLast(y => !missing(y[name]));
-      const show = year => { readout.textContent = `${label(year)}  ${missing(year[name]) ? '자료 없음' : (year[name] < 0 ? '-$' : '$') + billions(Math.abs(year[name])) + 'B'}`; };
+      const show = year => { readout.textContent = `${label(year)}  ${missing(year[name]) ? '자료 없음' : (year[name] < 0 ? '-' : '') + (foreign ? unit + ' ' : '$') + billions(Math.abs(year[name])) + 'B'}`; };
       for (const year of years) {
         const column = element('button', 'bar-column'), area = element('span', 'bar-area'), bar = element('i'), value = year[name];
-        column.type = 'button'; column.setAttribute('aria-label', `${title} ${label(year)} ${missing(value) ? '자료 없음' : billions(value) + '십억 달러'}`);
+        column.type = 'button'; column.setAttribute('aria-label', `${title} ${label(year)} ${missing(value) ? '자료 없음' : billions(value) + '십억 ' + unit}`);
         if (!missing(value)) { bar.style.top = (high - Math.max(value, 0)) / span * 100 + '%'; bar.style.height = Math.abs(value) / span * 100 + '%'; if (value < 0) bar.className = 'negative'; area.append(bar); }
         const zero = element('b'); zero.style.top = high / span * 100 + '%'; area.append(zero);
         column.append(area, element('small', '', label(year).slice(2)));
@@ -72,8 +74,8 @@
     showScores(data.scores); showResults(data);
     const value = data.valuation, cap = value.market_cap, note = document.getElementById('valuation-note');
     text('fact-cap', missing(cap) ? '-' : cap >= 1e12 ? `$${(cap / 1e12).toFixed(2)}T` : `$${billions(cap)}B`);
-    text('fact-per', !missing(cap) && missing(value.per) ? '순손실' : times(value.per));
-    text('fact-pbr', !missing(cap) && missing(value.pbr) ? '자본 마이너스' : times(value.pbr));
+    text('fact-per', (!data.currency || data.currency === 'USD') && !missing(cap) && missing(value.per) ? '순손실' : times(value.per));
+    text('fact-pbr', (!data.currency || data.currency === 'USD') && !missing(cap) && missing(value.pbr) ? '자본 마이너스' : times(value.pbr));
     note.hidden = !value.note; note.textContent = value.note || '';
   }).catch(error => text('fundamentals-status', error.message));
 

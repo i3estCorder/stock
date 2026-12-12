@@ -37,7 +37,7 @@ let phase = 0;
 const baseStock = { symbol: 'A', name: '<unsafe>', indices: ['SP500'], sector: '정보기술', industry: 'Software', technical_date: '2026-12-11' };
 for (const key of Object.keys(definitions.fields)) baseStock[key] = 1;
 Object.assign(baseStock, { per: 10, roe: .2, fcf_yield: .1, operating_margin: .2, market_cap: 2e10 });
-const otherStock = { ...baseStock, symbol: 'B', name: 'B', per: null };
+const otherStock = { ...baseStock, symbol: 'B', name: 'B', per: null, financials_note: '연간 보고서가 없습니다.' };
 const state = () => ({ running: phase < 2, stage: phase === 0 ? 'financials' : 'prices', updated: phase ? '2026-12-12T01:00:00Z' : null, done: phase, total: 2 });
 const endpoint = '/api/screener/conditions', writes = [];
 let accepted = true, items = [], failGet = true;
@@ -53,7 +53,7 @@ const fetch = async (url, options) => {
     }
     return { ok: true, json: async () => ({ conditions: items }) };
   }
-  return ({ ok: true, json: async () => url.endsWith('/status') ? state() : ({ updated: state().updated, stocks: phase ? [baseStock, otherStock] : [], requested_session: '2026-12-11', without_financials: [], failed: [], price_failed: [], status: state() }) });
+  return ({ ok: true, json: async () => url.endsWith('/status') ? state() : ({ updated: state().updated, stocks: phase ? [baseStock, otherStock] : [], requested_session: '2026-12-11', without_financials: ['B'], failed: [], price_failed: [], status: state() }) });
 };
 const context = { document, location, URLSearchParams, fetch, console, confirm: () => accepted,
   history: { replaceState(a, b, url) { location.search = url.startsWith('?') ? url : ''; } },
@@ -177,6 +177,13 @@ function preset(index) { ids['screener-presets'].children[index].dispatch('click
   list.children[0].children[1].dispatch('click'); await settle(); assert.equal(writes.length, count);
   accepted = true; list.children[0].children[1].dispatch('click'); await settle();
   assert.equal(writes.at(-1)[0], endpoint + '?name=' + encodeURIComponent(title)); assert.equal(writes.at(-1)[1].method, 'DELETE');
+  clear(); tab('value').dispatch('click');
+  const bare = () => ids['screener-body'].children.find(row => row.children[0].textContent === 'BB');
+  assert.equal(bare().children[0].title, otherStock.financials_note);
+  const perColumn = ids['screener-headers'].children.findIndex(head => head.dataset.column === 'per');
+  assert.equal(bare().children[perColumn].textContent, '-');
+  assert.match(ids['screener-excluded'].textContent, /재무 자료가 없어 재무 조건에는 맞지 않는 종목: B/);
+  edit('rsi_max', '90'); assert.ok(bare()); edit('per_min', '1'); assert.equal(bare(), undefined);
   // Reload with a saved query containing a retired field.
   items = [{ name: title, query: stored + '&retired_min=2' }]; location.search = '?' + stored; failGet = false;
   ids['screener-presets'].replaceChildren();

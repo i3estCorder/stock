@@ -57,13 +57,23 @@ class ScreenerTests(unittest.TestCase):
 
     def test_collects_index_members_only(self):
         m.work();data=m.read()
-        self.assertEqual([s['symbol'] for s in data['stocks']],['AAA','BRK.B'])
+        self.assertEqual([s['symbol'] for s in data['stocks']],['AAA','BRK.B','NEW'])
         self.assertEqual(data['without_financials'],['NEW'])
         stock=data['stocks'][0]
-        self.assertEqual([s['indices'] for s in data['stocks']],[['SP500','NASDAQ100'],['SP500']])
+        self.assertEqual([s['indices'] for s in data['stocks']],[['SP500','NASDAQ100'],['SP500'],['SP500']])
         self.assertEqual((stock['market_cap'],stock['per'],stock['growth'],stock['stability']),(200,20,60,None))
         self.assertAlmostEqual(stock['revenue_growth'],.1)
-        self.assertEqual((m.STATE['done'],m.STATE['total'],m.STATE['error']),(2,2,None))
+        self.assertEqual((m.STATE['done'],m.STATE['total'],m.STATE['error']),(3,3,None))
+
+    def test_unavailable_and_foreign_currency_rows(self):
+        self.loads['AAA']['currency'] = 'EUR'
+        m.work()
+        foreign, _, bare = m.read()['stocks']
+        self.assertEqual((bare['price'], bare['financials_note']), (20, '없음'))
+        self.assertIsNotNone(bare['rsi'])
+        self.assertTrue(all(bare[key] is None for key in set(m.FIELDS)-set(m.TECHNICAL_FIELDS)-{'price'}))
+        self.assertTrue(all(foreign[key] is None for key in ('per', 'pbr', 'psr', 'fcf_yield', 'dividend_yield', 'dps', 'eps')))
+        self.assertAlmostEqual(foreign['net_margin'], 10/self.loads['AAA']['years'][-1]['revenue'])
 
     def test_requests_are_split_into_batches(self):
         with patch.object(m,'BATCH',2):self.assertEqual(len(m.batches('prices',['A','B','C'],'test')),3)
@@ -80,7 +90,7 @@ class ScreenerTests(unittest.TestCase):
 
     def test_single_failure_is_reported_but_not_fatal(self):
         self.loads['AAA']=OSError('down');m.work()
-        self.assertEqual(m.read()['failed'],['AAA']);self.assertEqual(len(m.read()['stocks']),1)
+        self.assertEqual(m.read()['failed'],['AAA']);self.assertEqual(len(m.read()['stocks']),2)
 
     def test_refresh_only_when_old_and_not_after_recent_failure(self):
         with patch.object(m,'refresh') as refresh:
@@ -97,7 +107,7 @@ class ScreenerTests(unittest.TestCase):
         self.assertEqual((first['updated'],first['stocks']),(None,[]))
         deadline=time.monotonic()+5
         while m.status()['running'] and time.monotonic()<deadline:pass
-        self.assertEqual(len(self.client.get('/api/screener').json()['stocks']),2)
+        self.assertEqual(len(self.client.get('/api/screener').json()['stocks']),3)
 
     def test_second_refresh_is_ignored_while_running(self):
         m.STATE['running']=True
@@ -160,8 +170,8 @@ class ScreenerTests(unittest.TestCase):
         self.assertFalse(m.read()['complete']);self.assertTrue(m.technical_path('AAA').exists())
         with patch.object(m.toss,'fetch',side_effect=self.fetch) as fetch,patch.object(m.toss,'token',return_value='test') as token:
             m.work()
-            self.assertEqual([call.args[0] for call in fetch.call_args_list],['BRK.B'])
-            self.assertEqual(token.call_count,2)
+            self.assertEqual([call.args[0] for call in fetch.call_args_list],['BRK.B','NEW'])
+            self.assertEqual(token.call_count,3)
         self.assertTrue(m.read()['complete'])
 
     def test_price_auth_and_consecutive_failures_keep_stage_one(self):
@@ -189,7 +199,7 @@ class ScreenerTests(unittest.TestCase):
             return self.fetch(symbol,bars,end,access,**dict(kwargs,before_request=lambda:None))
         with patch.object(m.time,'monotonic',side_effect=lambda:clock[0]),patch.object(m.time,'sleep',side_effect=sleep),\
              patch.object(m.toss,'fetch',side_effect=fetch):m.work()
-        self.assertEqual(len(starts),4)
+        self.assertEqual(len(starts),6)
         for a,b in zip(starts,starts[1:]):self.assertGreaterEqual(b-a,1.05-1e-9)
 
     def test_new_financial_fields_and_missing_inputs(self):

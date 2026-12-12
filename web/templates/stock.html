@@ -14,7 +14,7 @@
 
 <section class="stock-section" aria-labelledby="score-title"><h2 id="score-title">요약 점수</h2><p>최근 회계연도 공시를 고정된 기준으로 환산한 점수입니다. 업종 차이와 주가 수준은 반영하지 않습니다.</p><p id="fundamentals-status" class="section-status" role="status">SEC 공시를 불러오는 중입니다.</p><div id="scores" class="scores"></div></section>
 
-<section class="stock-section" aria-labelledby="results-title" id="results-section" hidden><h2 id="results-title">연간 실적</h2><p id="results-period"></p><div id="results-charts" class="results-charts"></div><div class="table-scroll"><table class="matches-table results-table"><caption class="sr-only">회계연도별 실적</caption><thead id="results-head"></thead><tbody id="results-body"></tbody></table></div><p class="muted results-source">단위 10억 달러. "-"는 공시에서 해당 항목을 찾지 못한 해입니다. <a class="text-link" id="sec-link" target="_blank" rel="noopener">SEC 연간 보고서 보기</a></p></section>
+<section class="stock-section" aria-labelledby="results-title" id="results-section" hidden><h2 id="results-title">연간 실적</h2><p id="results-period"></p><div id="results-charts" class="results-charts"></div><div class="table-scroll"><table class="matches-table results-table"><caption class="sr-only">회계연도별 실적</caption><thead id="results-head"></thead><tbody id="results-body"></tbody></table></div><p class="muted results-source">단위 10억 <span id="results-unit">달러</span>. "-"는 공시에서 해당 항목을 찾지 못한 해입니다. <a class="text-link" id="sec-link" target="_blank" rel="noopener">SEC 연간 보고서 보기</a></p></section>
 
 <section class="stock-section" aria-labelledby="stock-chart-title"><h2 id="stock-chart-title">가격 차트</h2>
 <div class="market-chart" id="market-chart">
@@ -33,4 +33,4 @@
 </div>
 {% endif %}
 {% endblock %}
-{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=62"></script><script src="/static/chart_registry.js?v=62"></script><script src="/static/chart_settings.js?v=62"></script><script src="/static/stock_chart.js?v=62"></script><script src="/static/stock.js?v=51"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=62"></script><script src="/static/chart_registry.js?v=62"></script><script src="/static/chart_settings.js?v=62"></script><script src="/static/stock_chart.js?v=62"></script><script src="/static/stock.js?v=52"></script>{% endif %}{% endblock %}

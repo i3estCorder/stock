@@ -220,6 +220,7 @@
     found.sort((a, b) => Number(missing(a[sort])) - Number(missing(b[sort])) || (missing(a[sort]) ? 0 : descending ? b[sort] - a[sort] : a[sort] - b[sort]) || a.symbol.localeCompare(b.symbol));
     body.replaceChildren(...found.map(stock => {
       const row = element('tr'), head = element('th'), link = element('a', undefined, 'match-select');
+      if (stock.financials_note) head.title = stock.financials_note;
       head.scope = 'row'; link.href = '/stocks/' + encodeURIComponent(stock.symbol); link.append(element('strong', stock.name), element('span', stock.symbol)); head.append(link);
       row.append(head, element('td', stock.sector || '-')); for (const key of keys) row.append(element('td', format(key, stock[key]), 'number')); return row;
     }));
@@ -261,7 +262,7 @@
         // Pending URL selections survive until real snapshot options are available.
         loaded = updated !== null; updateSelects();
         const notes = [];
-        if (data.without_financials.length) notes.push(`재무 자료가 없어 뺀 종목: ${data.without_financials.join(', ')}.`);
+        if (data.without_financials.length) notes.push(`재무 자료가 없어 재무 조건에는 맞지 않는 종목: ${data.without_financials.join(', ')}.`);
         if (data.failed.length) notes.push(`재무 또는 현재가 수집 실패: ${data.failed.join(', ')}.`);
         if (data.price_failed?.length) notes.push(`일봉 수집 실패: ${data.price_failed.join(', ')}.`);
         document.getElementById('screener-excluded').textContent = notes.join(' '); document.getElementById('screener-results').hidden = false; show();

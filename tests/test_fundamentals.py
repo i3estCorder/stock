@@ -119,9 +119,99 @@ class FundamentalsTests(unittest.TestCase):
         years=m.summarize(company(Revenues=items,NetIncomeLoss=yearly([1,1,1,1])))['years']
         self.assertIsNone(m.growth_rate(years,'revenue',3));self.assertAlmostEqual(m.growth_rate(years,'revenue',1),68/67-1)
 
-    def test_foreign_currency_filer_is_unavailable(self):
-        data=company(NetIncomeLoss=yearly([1],2025));data['facts']['us-gaap']['NetIncomeLoss']['units']['CNY']=yearly([7],2025)
-        with self.assertRaisesRegex(m.Unavailable,'통화'):m.summarize(data)
+    def test_reporting_currency(self):
+        for currency in ('EUR', 'CNY'):
+            data = company(NetIncomeLoss=yearly([1], 2025), Revenues=yearly([10], 2025))
+            for concept, val in [('NetIncomeLoss', 7), ('Revenues', 70)]:
+                units = data['facts']['us-gaap'][concept]['units']
+                units[currency] = yearly([val], 2025)
+                if currency == 'EUR':
+                    del units['USD']
+            result = m.summarize(data)
+            self.assertEqual((result['currency'], result['years'][0]['revenue'], result['net_income_ttm']['value']),
+                             (currency, 70, 7))
+
+    def test_ifrs_profitability_and_shares(self):
+        facts = {tag: {'units': {'EUR': records}} for tag, records in {
+            'Revenue': yearly([100]), 'RevenueFromContractsWithCustomers': yearly([80]),
+            'ProfitLossFromOperatingActivities': yearly([25]), 'ProfitLoss': yearly([22]),
+            'ProfitLossAttributableToOwnersOfParent': yearly([20]), 'Equity': instant([50]),
+        }.items()}
+        facts['AdjustedWeightedAverageShares'] = {'units': {'shares': yearly([10])}}
+        facts['DilutedEarningsLossPerShare'] = {'units': {'EUR/shares': yearly([2])}}
+        facts['DividendsPaidOrdinaryShares'] = {'units': {'EUR': yearly([10])}}
+        result = m.summarize(dict(facts={'ifrs-full': facts}))
+        self.assertEqual((result['currency'], result['years'][0]['end'], result['payout_ratio']), ('EUR', '2022-12-31', .5))
+        self.assertEqual([i['value'] for i in result['scores'][1]['items']], ['25.0%', '20.0%', '40.0%'])
+
+    def test_predecessor_load(self):
+        import json
+        prior = flow('2025-01-01', '2025-09-30', 60, '10-Q')
+        old = company(NetIncomeLoss=yearly([100], 2025)+[prior])
+        successor = company(NetIncomeLoss=[dict(prior, val=70, filed='2026-10-01'),
+                                          flow('2026-01-01', '2026-09-30', 90, '10-Q')])
+        successor['entityName'] = 'New holding company'
+        with tempfile.TemporaryDirectory() as tmp, patch.object(m, 'CACHE', Path(tmp)), \
+             patch.object(m, 'find_cik', return_value=2115436), patch.object(m, 'sec_contact', return_value=''), \
+             patch.object(m, 'download', side_effect=[json.dumps(successor), json.dumps(old)]) as download:
+            result = m.load('XOM')
+        self.assertEqual([c.args[0] for c in download.call_args_list], [m.FACTS_URL.format(c) for c in (2115436, 34088)])
+        self.assertEqual(result['company'], successor['entityName'])
+        self.assertIn('0002115436', result['source_url'])
+        self.assertEqual(result['years'][-1]['net_income'], 100)
+        self.assertEqual(result['net_income_ttm'], dict(value=120, end='2026-09-30'))
+
+    def test_valuation_currency(self):
+        summary = self.full()
+        del summary['currency']
+        self.assertAlmostEqual(m.valuation(summary, 20, 10)['per'], 200/26.62)
+        value = m.valuation(dict(summary, currency='EUR'), 20, 10)
+        self.assertEqual((value['market_cap'], value['per'], value['pbr']), (200, None, None))
+        self.assertIn('재무제표 통화(EUR)', value['note'])
+
+    def test_latest_equity_across_concepts(self):
+        for taxonomy, income, first, second in [
+                ('us-gaap', 'NetIncomeLoss', 'StockholdersEquity', 'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'),
+                ('ifrs-full', 'ProfitLoss', 'EquityAttributableToOwnersOfParent', 'Equity')]:
+            facts = {income: {'units': {'USD': yearly([10], 2025)}},
+                     first: {'units': {'USD': instant([20], 2018)}},
+                     second: {'units': {'USD': instant(list(range(30, 37)), 2019)}}}
+            data = dict(facts={taxonomy: facts})
+            self.assertEqual(m.summarize(data)['latest_equity'], dict(end='2025-12-31', value=36))
+            facts[first]['units']['USD'].extend(instant([40], 2025))
+            self.assertEqual(m.summarize(data)['latest_equity'], dict(end='2025-12-31', value=40))
+
+    def test_ifrs_operating_profit_switch(self):
+        facts = {name: {'units': {'EUR': values}} for name, values in [
+            ('ProfitLoss', yearly([10, 11], 2024)), ('ProfitLossFromOperatingActivities', yearly([15], 2024)),
+            ('OperatingProfitLossOperating', yearly([19, 20], 2024))]}
+        result = m.summarize(dict(facts={'ifrs-full': facts}))
+        self.assertEqual([y['operating_income'] for y in result['years']], [15, 20])
+
+    def test_combined_valuation_notes(self):
+        result = m.valuation(dict(self.full(), currency='EUR'), 20, 5)
+        self.assertEqual(result['market_cap'], 200)
+        self.assertEqual(result['note'], '여러 종류의 주식을 발행한 것으로 보여, SEC 공시의 전체 희석 주식 수로 계산했습니다. 재무제표 통화(EUR)가 주가 통화와 달라 PER과 PBR을 계산하지 않습니다.')
+
+    def test_stale_diluted_shares(self):
+        for year, expected in [(2013, 12), (2024, 10)]:
+            result = m.summarize(company(NetIncomeLoss=yearly([20], 2025),
+                                         WeightedAverageNumberOfDilutedSharesOutstanding=yearly([10], year),
+                                         WeightedAverageNumberOfSharesOutstandingBasic=yearly([12], 2025)))
+            self.assertEqual(result['diluted_shares'], expected)
+            self.assertIsNone(result['years'][-1]['diluted_shares'])
+
+    def test_latest_verified_eps_and_dividend_cash(self):
+        def series(value):
+            return yearly([value], 2025)+[flow('2025-01-01','2025-03-31',1,'10-Q'),
+                                        flow('2026-01-01','2026-03-31',2,'10-Q')]
+        data = company(NetIncomeLoss=series(100), WeightedAverageNumberOfDilutedSharesOutstanding=yearly([10], 2025),
+                       PaymentsOfDividendsCommonStock=yearly([20], 2025), PaymentsOfDividends=series(30))
+        facts = data['facts']['us-gaap']
+        facts[m.EPS_TAGS[0]] = {'units': {'USD/shares': yearly([10], 2025)}}
+        facts[m.EPS_TAGS[1]] = {'units': {'USD/shares': series(10)}}
+        result = m.summarize(data)
+        self.assertEqual((result['eps'], result['dps'], result['years'][-1]['eps']), (11, 3.1, 10))
 
     def test_nasdaq_cik_requires_matching_sec_ticker(self):
         import json
