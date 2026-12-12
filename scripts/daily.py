@@ -9,6 +9,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
+import history
 import launchd
 import screener
 
@@ -33,7 +34,12 @@ def record(text):
 
 def run():
     """Exit code: 0 when nothing is due, another collection is running or this one succeeded."""
-    if not screener.due(screener.read()):
+    snapshot = screener.read()
+    try:
+        history.ensure(snapshot)
+    except (OSError, ValueError) as exc:
+        record(f'보관 실패: {exc}')
+    if not screener.due(snapshot):
         return 0
     started = time.monotonic()
     # The token helper prints its progress, which has no place in a scheduled job.
@@ -46,6 +52,9 @@ def run():
     text = (f"거래일 {data.get('requested_session') or '-'}, 종목 {len(data.get('stocks', []))}개, "
             f"재무 실패 {len(data.get('failed', []))}개, 일봉 실패 {len(data.get('price_failed', []))}개, "
             f"{time.monotonic()-started:.0f}초")
+    path = history.session_path(data)
+    if not error and path and path.is_file():
+        text += f", 보관 {data['requested_session']}"
     record(f'실패: {error} ({text})' if error else f'성공: {text}')
     return 1 if error else 0
 
@@ -85,6 +94,11 @@ def status():
     print('데이터 거래일:', (snapshot or {}).get('requested_session') or '없음')
     print('수집 상태:', '진행 중' if screener.status()['running'] else '새로 수집할 데이터 있음' if screener.due(snapshot) else '최신')
     lines = log_file().read_text().splitlines() if log_file().exists() else []
+    info = history.summary()
+    if info['count']:
+        print(f"일자별 보관: {info['count']}개 ({info['first']} ~ {info['last']}, {info['bytes']/1_000_000:.2f} MB)")
+    else:
+        print('일자별 보관: 없음')
     print('마지막 기록:', lines[-1] if lines else '없음')
     return 0
 

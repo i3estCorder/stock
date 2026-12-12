@@ -67,6 +67,8 @@ python3 -m venv .venv
 
 ### 매일 자동 수집
 
+수집이 완료된 결과만 미국 거래일별로 `data/screener-history/YYYY-MM-DD.json.gz`에 보관한다. 같은 거래일에 다시 수집하면 마지막으로 완료된 결과를 남긴다. gzip 파일은 하루 약 0.2 MB, 연간 약 50 MB이며 자동으로 삭제하지 않는다.
+
 ```bash
 .venv/bin/python scripts/daily.py install    # 등록
 .venv/bin/python scripts/daily.py status     # 등록 여부와 마지막 결과

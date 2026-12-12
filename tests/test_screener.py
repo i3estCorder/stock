@@ -25,7 +25,8 @@ class ScreenerTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory()
         listed=[dict(symbol=s,name=s) for s in ('AAA','BRK.B','NEW','OUTSIDE')]
         self.loads={'AAA':summary(),'BRK.B':summary(),'NEW':m.fundamentals.Unavailable('없음')}
-        self.settings=[patch.object(m,'SNAPSHOT',Path(self.tmp.name)/'screener.json'),
+        self.settings=[patch.object(m.history,'FOLDER',Path(self.tmp.name)/'history'),
+                       patch.object(m,'SNAPSHOT',Path(self.tmp.name)/'screener.json'),
                        patch.object(m,'TECHNICAL_CACHE',Path(self.tmp.name)/'technicals'),
                        patch.object(m.fundamentals,'classifications',return_value={}),
                        patch.object(m.toss,'fetch',side_effect=self.fetch),
@@ -74,6 +75,17 @@ class ScreenerTests(unittest.TestCase):
         self.assertTrue(all(bare[key] is None for key in set(m.FIELDS)-set(m.TECHNICAL_FIELDS)-{'price'}))
         self.assertTrue(all(foreign[key] is None for key in ('per', 'pbr', 'psr', 'fcf_yield', 'dividend_yield', 'dps', 'eps')))
         self.assertAlmostEqual(foreign['net_margin'], 10/self.loads['AAA']['years'][-1]['revenue'])
+
+    def test_history_failure_and_recovery(self):
+        with patch.object(m.history, 'archive', side_effect=OSError('full')):
+            m.work()
+        self.assertTrue(m.read()['complete'])
+        self.assertIsNone(m.status()['error'])
+        self.assertIn('full', m.status()['history_error'])
+        m.work()
+        data = m.read()
+        self.assertEqual(m.history.load(data['requested_session']), data)
+        self.assertIsNone(m.status()['history_error'])
 
     def test_requests_are_split_into_batches(self):
         with patch.object(m,'BATCH',2):self.assertEqual(len(m.batches('prices',['A','B','C'],'test')),3)

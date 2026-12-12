@@ -22,7 +22,8 @@ class DailyTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name)/'한글 폴더'
-        for setting in (patch.object(m,'SNAPSHOT',self.root/'.cache/screener.json'),patch.dict(m.STATE,IDLE),
+        for setting in (patch.object(daily.history,'FOLDER',self.root/'history'),
+                        patch.object(m,'SNAPSHOT',self.root/'.cache/screener.json'),patch.dict(m.STATE,IDLE),
                         patch.object(daily,'AGENTS',self.root/'Agents'),patch('builtins.print')):
             setting.start();self.addCleanup(setting.stop)
 
@@ -88,6 +89,26 @@ class DailyTests(unittest.TestCase):
         with patch.object(daily,'LOG_LINES',3):
             for i in range(5):daily.record(str(i))
         self.assertEqual([line.split()[-1] for line in daily.log_file().read_text().splitlines()],['2','3','4'])
+
+    def test_history_backfill_and_log(self):
+        data = self.snapshot()
+        with patch.object(m, 'read', return_value=data), patch.object(m, 'due', return_value=False):
+            self.assertEqual(daily.run(), 0)
+            self.assertEqual(daily.history.load(data['requested_session']), data)
+            with patch.object(daily.history, 'archive', side_effect=OSError('full')):
+                self.assertEqual(daily.run(), 0)
+            self.assertIn('보관 실패: full', daily.log_file().read_text())
+        with patch.object(m, 'read', return_value=data), patch.object(m, 'due', return_value=True), patch.object(m, 'run', return_value=''):
+            self.assertEqual(daily.run(), 0)
+            self.assertIn('보관 '+data['requested_session'], daily.log_file().read_text().splitlines()[-1])
+
+    def test_history_status(self):
+        with patch.object(daily.launchd, 'registered', return_value=False), patch('builtins.print') as output:
+            daily.status()
+            output.assert_any_call('일자별 보관: 없음')
+            daily.history.archive(self.snapshot(requested_session='2026-12-11'))
+            daily.status()
+            output.assert_any_call('일자별 보관: 1개 (2026-12-11 ~ 2026-12-11, 0.00 MB)')
 
     def test_install_and_uninstall(self):
         calls,loaded=[],[True]

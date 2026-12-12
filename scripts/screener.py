@@ -8,6 +8,7 @@ import time
 import urllib.error
 from urllib.parse import urlencode
 import fundamentals
+import history
 import stock_search
 import toss_api as toss
 from indicators import technical_values, TECHNICAL_FIELDS
@@ -71,7 +72,7 @@ BATCH = 200
 SEC_PAUSE = .15
 FAILURE_LIMIT = 10
 LOCK = threading.Lock()
-STATE = dict(running=False, done=0, total=0, error=None, finished=None, stage=None, updated=None)
+STATE = dict(running=False, done=0, total=0, error=None, history_error=None, finished=None, stage=None, updated=None)
 SNAPSHOT_STAMP = None
 PROGRESS_WRITTEN = 0
 
@@ -104,7 +105,7 @@ def status():
     if stamp is not None and stamp != SNAPSHOT_STAMP:
         read()
     with LOCK:
-        result = {name: STATE[name] for name in ('running', 'done', 'total', 'error', 'stage', 'updated')}
+        result = {name: STATE[name] for name in ('running', 'done', 'total', 'error', 'history_error', 'stage', 'updated')}
         finished = STATE['finished']
     if not result['running']:
         if collecting_elsewhere():
@@ -235,7 +236,7 @@ def finite(value):
 
 def collect(progress):
     with LOCK:
-        STATE['stage'] = 'financials'
+        STATE.update(stage='financials', history_error=None)
     listed = {fundamentals.key(item['symbol']): item for item in stock_search.catalog()}
     members = {}
     for index, symbols in (('SP500', fundamentals.sp500()), ('NASDAQ100', fundamentals.nasdaq100())):
@@ -357,6 +358,11 @@ def prices(result, session):
         progress(index, len(rows))
     result['complete'] = True
     save(result)
+    try:
+        history.archive(result)
+    except OSError as exc:
+        with LOCK:
+            STATE['history_error'] = f'일자별 보관에 실패했습니다: {exc}'
 
 
 def progress(done, total):
