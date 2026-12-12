@@ -20,6 +20,7 @@ import toss_api as toss
 import tracking
 import market
 import peers
+import fairvalue
 import candles
 from toss_api import last_session, NEW_YORK
 from stock_search import resolve, search
@@ -554,6 +555,12 @@ def sector_api(symbol: str):
     stock = find(symbol)
     result = peers.standing(screener.read(), stock['symbol'])
     return JSONResponse(dict(result, fields={key: screener.FIELDS[key] for key in peers.KEYS}), headers=NO_STORE)
+
+
+@router.get('/api/stocks/{symbol}/value')
+def value_api(symbol: str):
+    stock = find(symbol)
+    return JSONResponse(fairvalue.estimate(screener.read(), stock['symbol']), headers=NO_STORE)
 
 
 @router.get('/api/stocks/{symbol}/fundamentals')

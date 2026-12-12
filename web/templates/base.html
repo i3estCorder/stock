@@ -1,5 +1,5 @@
 <!doctype html>
 <html lang="ko">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}미국 주식 분석{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v=chart71"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}미국 주식 분석{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v=chart72"></head>
 <body><header class="topbar"><a class="brand" href="/stocks"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 23 10 16 16 20 24 7 29 11"/></svg>미국 주식 분석</a><nav aria-label="주 메뉴"><a href="/stocks" {% block stocks_active %}{% endblock %}>종목 검색</a><a href="/compare" {% block compare_active %}{% endblock %}>종목 비교</a><a href="/screener" {% block screener_active %}{% endblock %}>스크리너</a><a href="/market" {% block market_active %}{% endblock %}>시장</a></nav><span class="local-label">개인 분석 워크스페이스</span></header><main>{% block content %}{% endblock %}</main><footer>가격은 토스증권 API, 재무는 SEC EDGAR 공시를 사용합니다.</footer>{% block scripts %}{% endblock %}</body>
 </html>

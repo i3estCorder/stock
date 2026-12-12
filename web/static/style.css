@@ -337,3 +337,10 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 .quarter-derived{color:var(--muted)}
 .quarter-growth{color:var(--muted)}.quarter-growth.up{color:#d62839}.quarter-growth.down{color:#1b64da}
 @media(max-width:620px){.quarters-table{font-size:12px}.quarters-table th,.quarters-table td{padding-left:6px;padding-right:6px}.quarters-table small{font-size:10px;white-space:normal;word-break:keep-all}}
+.value-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:8px 0 20px}
+.value-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;min-width:0}
+.value-card span,.value-card small{display:block;color:var(--muted);font-size:13px}
+.value-card strong{display:block;font-size:22px;margin:2px 0}
+.value-table small{display:block;color:var(--muted);font-size:11px;font-weight:400;word-break:keep-all}
+.value-dcf{margin-top:16px;font-size:14px;word-break:keep-all}
+@media(max-width:620px){.value-summary{grid-template-columns:1fr}.value-table{font-size:12px}.value-table th,.value-table td{padding-left:6px;padding-right:6px;white-space:normal;word-break:keep-all}}
