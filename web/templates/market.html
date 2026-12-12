@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}시장{% endblock %}
+{% block market_active %}aria-current="page"{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>시장 한눈에 보기</h1><p>S&amp;P 500과 나스닥 100 종목의 섹터별 수익률, 추세, 52주 고점과 저점 근접 종목 수를 보여줍니다.</p></div></div>
+<div class="market-controls">
+<div id="market-periods" class="screener-buttons" role="group" aria-label="수익률 기간"></div>
+<div id="market-indices" class="screener-buttons" role="group" aria-label="지수"></div>
+</div>
+<p id="market-status" class="muted" role="status">데이터를 불러오는 중입니다.</p>
+<div id="market-results" hidden>
+<div id="market-summary" class="market-summary"></div>
+<section aria-labelledby="sector-title"><h2 id="sector-title">섹터 강도</h2>
+<p class="muted market-note">수익률은 시가총액 가중 평균입니다. 상승 비율, 200일선 위 비율은 값이 있는 종목 기준이며, 고점과 저점 근접은 52주 고점 또는 저점과 3% 이내인 종목 수입니다. 섹터를 누르면 스크리너에서 그 섹터 종목을 봅니다.</p>
+<ol id="market-sectors" class="market-sectors"></ol>
+</section>
+<section aria-labelledby="heatmap-title"><h2 id="heatmap-title">히트맵</h2>
+<p class="muted market-note">칸 크기는 시가총액, 색은 선택한 기간의 수익률입니다. 오르면 빨강, 내리면 파랑이고 진할수록 크게 움직였습니다. 칸을 누르면 종목 화면으로 갑니다. <span id="heatmap-excluded"></span></p>
+<div id="market-heatmap" class="market-heatmap"></div>
+<div id="heatmap-scale" class="heatmap-scale" aria-hidden="true"></div>
+</section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/market.js?v=2"></script>{% endblock %}

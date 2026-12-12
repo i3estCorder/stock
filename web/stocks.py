@@ -18,6 +18,7 @@ import fundamentals
 import screener
 import toss_api as toss
 import tracking
+import market
 import candles
 from toss_api import last_session, NEW_YORK
 from stock_search import resolve, search
@@ -336,6 +337,18 @@ def search_api(q: str = ''):
         return JSONResponse(dict(stocks=search(q)), headers=NO_STORE)
     except (OSError, ValueError, KeyError, TypeError):
         return JSONResponse(dict(stocks=[], error='종목 목록을 가져오지 못했습니다. 잠시 후 다시 검색해 주세요.'), status_code=503)
+
+
+@router.get('/market')
+def market_page(request: Request):
+    return templates.TemplateResponse(request=request, name='market.html', headers=NO_STORE)
+
+
+@router.get('/api/market')
+def market_api(index: str = ''):
+    if index and index not in market.INDICES:
+        raise HTTPException(400, '지수는 SP500 또는 NASDAQ100만 고를 수 있습니다.', headers=NO_STORE)
+    return JSONResponse(market.overview(screener.read(), index), headers=NO_STORE)
 
 
 @router.get('/compare')
