@@ -55,7 +55,11 @@ const marketView = (() => {
     for (const entry of row) { const w = entry.area / h; out.push({ item: entry.item, x: left, y, width: w, height: h }); left += w; }
     return { x, y: y + h, width, height: height - h };
   }
-  return { SCALE, finite, percent, share, money, color, strong, treemap, luminance, contrast, DARK };
+  function leaders(stocks, sector) {
+    return stocks.filter(stock => (stock.sector || '기타') === sector && finite(stock.market_cap) && stock.market_cap > 0)
+      .sort((a,b) => b.market_cap - a.market_cap).slice(0,5);
+  }
+  return { leaders, SCALE, finite, percent, share, money, color, strong, treemap, luminance, contrast, DARK };
 })();
 
 if (typeof document !== 'undefined' && document.getElementById('market-results')) (() => {
@@ -102,14 +106,15 @@ if (typeof document !== 'undefined' && document.getElementById('market-results')
       card.append(element('span', label), number); return card;
     }));
   }
+  const expanded = new Set();
   function sectors() {
     const list = [...data.sectors].sort((a, b) => (finite(b.returns[period]) ? b.returns[period] : -Infinity) - (finite(a.returns[period]) ? a.returns[period] : -Infinity));
     const largest = Math.max(.0001, ...list.map(item => Math.abs(item.returns[period] || 0)));
     $('market-sectors').replaceChildren(...list.map(item => {
-      const value = item.returns[period], row = element('li', undefined, 'market-sector');
-      const link = element('a', undefined, 'sector-link'), bar = element('span', undefined, 'sector-bar'), fill = element('span', undefined, 'sector-fill');
+      const value = item.returns[period], container = element('li'), row = element('button', undefined, 'market-sector');
+      const link = element('span', undefined, 'sector-link'), bar = element('span', undefined, 'sector-bar'), fill = element('span', undefined, 'sector-fill');
       const target = new URLSearchParams({ sector: item.sector }); if (index) target.set('index', index);
-      link.href = '/screener?' + target; link.append(element('strong', item.sector), element('span', item.count + '개', 'muted'));
+      link.append(element('strong', item.sector), element('span', item.count + '개', 'muted'));
       if (finite(value)) {
         fill.style.width = (Math.abs(value) / largest * 50) + '%';
         fill.style[value >= 0 ? 'left' : 'right'] = '50%'; fill.className += value >= 0 ? ' up' : ' down';
@@ -117,7 +122,35 @@ if (typeof document !== 'undefined' && document.getElementById('market-results')
       bar.append(fill); bar.setAttribute('aria-hidden', 'true');
       const number = element('span', percent(value), 'sector-value' + (finite(value) && value !== 0 ? value > 0 ? ' up' : ' down' : ''));
       const details = element('span', `상승 ${share(item.rising[period])}, 200일선 위 ${share(item.above_sma200)}, 고점 근접 ${item.near_high}개, 저점 근접 ${item.near_low}개`, 'sector-details muted');
-      row.append(link, bar, number, details); return row;
+      row.append(link, bar, number, details);
+      const panel = element('div', undefined, 'sector-panel');
+      const table = element('table', undefined, 'matches-table');
+      const header = element('tr');
+      for (const title of ['종목', LABELS[period] + ' 수익률', '200일선 위']) header.append(element('th', title));
+      table.append(header);
+      for (const stock of marketView.leaders(data.stocks, item.sector)) {
+        const line = element('tr'), name = element('td'), anchor = element('a', stock.name);
+        anchor.href = '/stocks/' + encodeURIComponent(stock.symbol);
+        name.append(anchor);
+        const above = !finite(stock.sma200_gap) ? '-' : stock.sma200_gap > 0 ? '예' : '아니요';
+        line.append(name, element('td', percent(stock['return_' + period])), element('td', above));
+        table.append(line);
+      }
+      const more = element('a', '스크리너에서 ' + item.sector + ' 전체 보기');
+      more.href = '/screener?' + target;
+      panel.append(table, more);
+      function sync() {
+        panel.hidden = !expanded.has(item.sector);
+        row.setAttribute('aria-expanded', String(!panel.hidden));
+      }
+      row.addEventListener('click', () => {
+        if (panel.hidden) expanded.add(item.sector);
+        else expanded.delete(item.sector);
+        sync();
+      });
+      sync();
+      container.append(row, panel);
+      return container;
     }));
   }
   function heatmap() {

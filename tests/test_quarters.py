@@ -76,6 +76,8 @@ class QuarterTests(unittest.TestCase):
                     WeightedAverageNumberOfDilutedSharesOutstanding=('shares', shares))
         rows = m.quarters(data, 'USD')
         self.assertEqual(len(rows), 8)
+        self.assertEqual(rows[0]['filed'], '2025-05-01')
+        self.assertEqual(rows[3]['filed'], '2026-02-10')
         self.assertEqual([row['end'] for row in rows][-2:], ['2026-09-30', '2026-12-31'])
         last = rows[-1]
         self.assertEqual((last['revenue'], last['net_income'], last['operating_income'], last['eps'], last['derived']), (150, 15, None, None, True))

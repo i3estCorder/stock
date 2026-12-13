@@ -273,8 +273,53 @@
   - 금액은 원화 그대로이고 ADR 가격과 섞지 않는다. 000660에서 작성 중이면 SKHY에서도 "작성 중"이다.
 - 원주가 없는 ADR과 일반 미국 종목은 그대로다. 재무가 없으면 404다. SKHY의 분기 실적 등 다른 재무 섹션은 범위 밖이다.
 
+## 9. 관심종목 논리 점검
+
+관심종목 화면에서 어느 종목의 투자 논리를 다시 봐야 하는지 한 번에 보여 준다. 새 계산은 없다. 자동 점검(1절)과 저장된 논리 상태(2절)를 모은다.
+
+### API: `GET /api/watchlist/theses`
+
+- `checkup_api`의 계산을 함수 하나(예: `checkup_report(stock)`)로 빼고, 종목 화면 API와 이 API가 같이 쓴다. 결과는 지금과 같아야 한다.
+- 관심종목마다 `thesis_stock`으로 기준 종목을 정한다(ADR은 원주). 같은 기준 종목이 두 번 나오면 첫 항목만 둔다.
+- 현재가가 필요한 trigger(price, per)가 있는 종목은 `quotes`를 한 번에 모아 부른다.
+- 한 종목이 실패해도 나머지는 반환한다. 실패한 종목은 `error`에 사람이 읽을 문구를 넣는다.
+- 항목 필드:
+  - 종목: `symbol`(관심종목 기호), `name`, `basis_symbol`
+  - 논리: `has_thesis`, `written`, `position`, `conviction`, `basis`, `latest`, `stale`
+  - 경고: `trigger_bad`(걸린 조건 목록. label과 value), `trigger_count`, `check_bad`(경고인 자동 점검 목록. label과 value)
+  - `check_bad`에는 섹터 대비 PER(per_vs_sector)을 넣지 않는다. 밸류에이션은 논리를 쓸 때 이미 반영하고, 실적이 바뀌지 않아도 계속 경고로 남기 때문이다.
+  - `level`: `alert`, `stale`, `ok`, `none`, `error` 가운데 하나
+- level 규칙:
+  - 걸린 조건이나 경고인 자동 점검이 있으면 alert
+  - 아니고 stale이면 stale
+  - 저장된 논리가 없으면 none. 재무가 없는 종목(Unavailable)도 논리가 없으면 error가 아니라 none이다.
+  - 논리가 있는데 재무를 가져오지 못했거나, 논리가 없어도 Unavailable이 아닌 실패면 error다.
+  - 그 밖은 ok
+- 정렬: alert, stale, ok, none, error 순서. 같은 level 안에서는 관심종목 순서를 지킨다.
+- `NO_STORE` 헤더를 쓴다.
+
+### 화면 (stocks.html)
+
+관심종목 표 바로 아래, "다가오는 일정" 위에 "투자 논리 점검" 섹션을 둔다.
+
+- 첫 줄 요약: "경고 n개 종목, 새 실적 반영 안 됨 n개 종목". 둘 다 0이면 "다시 볼 투자 논리가 없습니다."
+- 표의 열은 종목(상세 링크), 상태, 내용, 작성이다.
+  - 상태 칩: alert "경고", stale "새 실적", ok "이상 없음", none "논리 없음", error "확인 실패". 색은 자동 점검 칩과 같다(alert는 bad, stale은 watch, ok는 good, none과 error는 회색). 상태 색 변수는 `:root`에 둔다.
+  - 내용:
+    - alert는 걸린 조건과 경고인 자동 점검을 줄마다 "label: value"로 쓴다.
+    - stale은 "새 분기 실적({latest})이 반영되지 않았습니다."
+    - none은 "투자 논리를 쓰면 조건을 매일 점검합니다." 재무가 없는 종목은 "재무 자료가 없어 자동 점검을 하지 않습니다."
+    - error는 오류 문구.
+  - 작성: "2026-12-12, 매수 관점, 확신도 보통". 논리가 없으면 비운다.
+  - ADR 종목은 종목 칸에 "원주 000660 기준"을 작게 붙인다.
+- 처음에는 "불러오는 중"을 보여 주고 따로 fetch한다. 관심종목 표를 막지 않는다.
+- 관심종목을 넣거나 빼면 일정 표와 같이 다시 불러온다.
+- 관심종목이 비어 있으면 섹션을 숨긴다.
+- 390px에서 가로로 넘치지 않는다. 표는 기존 matches-table 모양을 쓴다.
+
 ## 검증 포인트
 
+- `/api/watchlist/theses`의 MU 항목 trigger_bad와 check_bad가 `/api/stocks/MU/checkup`의 bad 항목과 같다. SKHY 항목은 000660 기준이다.
 - `/api/stocks/MU/checkup`의 items와 triggers를 최신 분기 수치와 직접 계산해 대조한다.
 - 예전 형식 파일(MRVL, GOOGL)이 화면에서 그대로 읽힌다.
 - 깨진 thesis 파일이나 history 파일이 있어도 API가 실패하지 않는다.

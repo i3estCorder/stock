@@ -20,12 +20,15 @@ changeHead.dataset.sort = 'change'; targetHead.dataset.sort = 'target_gap';
 document.visibilityState = 'visible';
 document.createElement = document.createElementNS = () => new Node();
 document.getElementById = id => document.querySelector(id);
-document.querySelectorAll = key => key === '[data-sort]' ? [head, changeHead, targetHead] : rows;
+const initialEvent = {dataset:{eventSymbol:'SKHY'}, cells:[{textContent:'2026-12-17'}, {}, {textContent:'마이크론 FY27 1분기 실적 발표'}]};
+document.querySelectorAll = key => key === '[data-event-symbol]' ? [initialEvent] :
+  key === '[data-sort]' ? [head, changeHead, targetHead] : rows;
 const stocks = rows.map((row, i) => {
   row.dataset.symbol = 'ABC'[i];
   return { symbol: row.dataset.symbol, currency: i === 1 ? 'KRW' : 'USD', price: 110 + i, change: .1 + i, previous_close: 100, target: 120,
     high52_gap: -.15, per: [null, 12, 20][i], memo: '', spark: i ? [12,10] : [10,11,12] };
 });
+let thesisCalls = 0;
 let tick, url, saved, removed, calls = 0, calendarCalls = 0;
 const window = new Node();
 const context = { document, window, URLSearchParams, location: { search: '', pathname: '/stocks' },
@@ -36,6 +39,12 @@ const context = { document, window, URLSearchParams, location: { search: '', pat
     let data = { stocks, session:'2026-12-11' };
     if (options.method === 'DELETE') removed = path;
     if (path.endsWith('/note')) saved = data = JSON.parse(options.body);
+    if (path === '/api/watchlist/theses') data = {theses: ++thesisCalls === 1 ? [
+      {symbol:'SKHY', basis_symbol:'000660', name:'회사', level:'alert', trigger_bad:[{label:'가격',value:'10원'}],
+       check_bad:[{label:'현금',value:'2억'}], has_thesis:true, written:'2026-12-12', position:'long', conviction:'medium'},
+      {symbol:'MU',basis_symbol:'MU',name:'마이크론',level:'stale',stale:true,latest:'2026-12-03'},
+      {symbol:'ANT',basis_symbol:'ANT',name:'앤트로픽',level:'none',financials_unavailable:true}
+    ] : []};
     if (path === '/api/watchlist/links') data = {links:[{symbol:'MU', name:'마이크론', other:'000660',
       other_name:'SK하이닉스', mentions:[{symbol:'MU',relation:'competitor',note:'긴 근거'},
         {symbol:'000660',relation:'partner',note:'두 번째 근거'}]}]};
@@ -55,6 +64,14 @@ const cell = key => rows[0].querySelector('[data-cell=' + key + ']');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   await settle();
+  assert.equal(document.getElementById('theses-summary').textContent, '경고 1개 종목, 새 실적 반영 안 됨 1개 종목');
+  const [alert, stale, unavailable] = document.getElementById('theses-table').children[0].children[1].children;
+  assert.equal(alert.children[0].children[1].textContent, '원주 000660 기준');
+  assert.equal(alert.children[1].children[0].className, 'thesis-badge bad');
+  assert.deepEqual(alert.children[2].children.map(n=>n.textContent), ['가격: 10원','현금: 2억']);
+  assert.equal(alert.children[3].textContent, '2026-12-12, 매수 관점, 확신도 보통');
+  assert.equal(unavailable.children[2].children[0].textContent, '재무 자료가 없어 자동 점검을 하지 않습니다.');
+  assert.match(stale.children[2].children[0].textContent,/2026-12-03/);
   const [first, second] = document.getElementById('watch-links').children[0].children[0].children[1].children;
   assert.equal(first.children[0].rowSpan, 2);
   assert.equal(first.children[2].children[0].href, '/stocks/000660');
@@ -83,6 +100,16 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   select.value = ''; select.fire('change'); assert.equal(order(), 'ABC'); assert.equal(url, '/stocks');
   assert.equal(cell('price').textContent, '$110.00');
   assert.equal(cell('target').children.at(-1).textContent, '-8.3%');
+  const expand = rows[0].querySelector('[data-expand]');
+  rows[0].dataset.symbol = 'SKHY';
+  expand.fire('click');
+  assert.equal(rows[0].detail.children[0].children.at(-2).textContent, '다음 일정 2026-12-17 마이크론 FY27 1분기 실적 발표');
+  rows[0].dataset.symbol = 'A';
+  head.querySelector('button').fire('click');
+  assert.deepEqual(document.getElementById('watch-rows').children.slice(-2), [rows[0], rows[0].detail]);
+  assert.equal(expand.attrs['aria-expanded'], 'true');
+  expand.fire('click');
+  select.value = ''; select.fire('change');
   const button = rows[0].querySelector('[data-edit]');
   function edit() { button.fire('click'); return rows[0].next.children[0].children[0]; }
   edit().fire('keydown',{key:'Escape'}); assert.equal(document.activeElement,button);
@@ -100,10 +127,13 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   await remove.fire('click'); assert.equal(removed, '/api/watchlist/A'); assert.ok(rows[0].removed);
   await settle();
   const calendar = document.getElementById('catalyst-calendar');
+  assert.equal(thesisCalls, 2);
+  assert.equal(document.getElementById('watch-theses').hidden, true);
   assert.equal(calendarCalls, 1);
   assert.match(calendar.children[0].textContent, /관심종목의 일정/);
   window.fire('storage', {key:'watchlist-changed'});
   await settle();
+  assert.equal(thesisCalls, 3);
   assert.equal(calendarCalls, 2);
   const table = calendar.children[0].children[0];
   const row = table.children[1].children[0];

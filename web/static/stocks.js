@@ -76,6 +76,77 @@
     parent.append(node);
     return node;
   }
+  const levels = {alert:['경고','bad'], stale:['새 실적','watch'], ok:['이상 없음','good'],
+    none:['논리 없음','none'], error:['확인 실패','none']};
+  const positions = {long:'매수 관점', short:'매도 관점', avoid:'관망'};
+  const convictions = {high:'높음', medium:'보통', low:'낮음'};
+  let theses = [];
+  let events = Array.from(document.querySelectorAll('[data-event-symbol]'), row => ({
+    symbol:row.dataset.eventSymbol, when:row.cells[0].textContent, event:row.cells[2].textContent
+  }));
+  function detailLines(item) {
+    if (item.level === 'alert') return [...item.trigger_bad, ...item.check_bad].map(w => w.label + ': ' + w.value);
+    if (item.level === 'stale') return [`새 분기 실적(${item.latest})이 반영되지 않았습니다.`];
+    if (item.level === 'none') return [item.financials_unavailable ?
+      '재무 자료가 없어 자동 점검을 하지 않습니다.' : '투자 논리를 쓰면 조건을 매일 점검합니다.'];
+    return item.error ? [item.error] : [];
+  }
+  function fillDetail(row) {
+    if (!row.detail) return;
+    const container = row.detail.children[0];
+    container.replaceChildren();
+    const item = theses.find(t => t.symbol === row.dataset.symbol || t.basis_symbol === row.dataset.symbol);
+    if (item) {
+      const [label, style] = levels[item.level];
+      add(container, 'span', label, 'thesis-badge ' + style);
+      add(container, 'span', ' ' + (detailLines(item)[0] || ''));
+    }
+    if (item?.level === 'ok') add(container, 'span', ' 경고 조건이 없습니다.');
+    const next = events.find(event => event.symbol === row.dataset.symbol && event.when !== '날짜 미정');
+    add(container, 'div', '다음 일정 ' + (next ? next.when + ' ' + next.event : '-'));
+    add(container, 'div', '메모 ' + (row.stock?.memo || '-'));
+  }
+  const withDetails = list => list.flatMap(row => row.detail ? [row, row.detail] : [row]);
+  let thesesRevision = 0;
+  async function refreshTheses() {
+    const revision = ++thesesRevision;
+    const section = document.getElementById('watch-theses');
+    const summary = document.getElementById('theses-summary');
+    const container = document.getElementById('theses-table');
+    try {
+      const payload = await request('/api/watchlist/theses');
+      if (revision !== thesesRevision) return;
+      theses = payload.theses;
+      rows.forEach(fillDetail);
+      section.hidden = !theses.length;
+      container.replaceChildren();
+      if (section.hidden) return;
+      const alerts = theses.filter(item => item.level === 'alert').length;
+      const stale = theses.filter(item => item.stale).length;
+      summary.textContent = alerts || stale ? `경고 ${alerts}개 종목, 새 실적 반영 안 됨 ${stale}개 종목` :
+        '다시 볼 투자 논리가 없습니다.';
+      const table = add(container, 'table', undefined, 'matches-table');
+      const header = add(add(table, 'thead'), 'tr');
+      for (const title of ['종목', '상태', '내용', '작성']) add(header, 'th', title).scope = 'col';
+      const body = add(table, 'tbody');
+      for (const item of theses) {
+        const row = add(body, 'tr');
+        const stock = add(row, 'th', undefined, 'plain');
+        stock.scope = 'row';
+        window.stockRelations.name(stock, item.symbol, item.name);
+        if (item.symbol !== item.basis_symbol) add(stock, 'small', `원주 ${item.basis_symbol} 기준`);
+        const [label, style] = levels[item.level];
+        add(add(row, 'td'), 'span', label, 'thesis-badge ' + style);
+        const content = add(row, 'td');
+        for (const line of detailLines(item)) add(content, 'div', line);
+        add(row, 'td', item.has_thesis ?
+          `${item.written}, ${positions[item.position]}, 확신도 ${convictions[item.conviction]}` : '');
+      }
+    } catch {
+      if (revision === thesesRevision) summary.textContent = '투자 논리 점검을 불러오지 못했습니다.';
+    }
+  }
+  refreshTheses();
   let linksRevision = 0;
   async function refreshLinks() {
     const container = document.getElementById('watch-links');
@@ -118,6 +189,7 @@
   }
   refreshLinks();
   async function refreshCalendar() {
+    refreshTheses();
     refreshLinks();
     if (!calendar) return;
     const revision = ++calendarRevision;
@@ -126,6 +198,8 @@
       const {catalysts} = await request('/api/watchlist/catalysts');
       if (revision !== calendarRevision) return;
       status.textContent = '';
+      events = catalysts;
+      rows.forEach(fillDetail);
       calendar.replaceChildren();
       if (!catalysts.length) {
         add(calendar, 'p', '투자 논리를 쓴 관심종목의 일정이 여기에 모입니다.');
@@ -171,6 +245,7 @@
   function render(row) {
     const stock = row.stock;
     prices(row);
+    fillDetail(row);
     spark(row.querySelector('[data-spark]'), stock.spark);
     for (const key of ['rsi', 'per', 'growth']) {
       const node = cell(row, key);
@@ -192,13 +267,13 @@
     toggle.textContent = descending ? '높은 순' : '낮은 순';
     for (const head of heads) head.setAttribute('aria-sort', head.dataset.sort !== sort ? 'none' : descending ? 'descending' : 'ascending');
     if (editor) return;
-    if (!sort) { body.append(...rows); return; }
+    if (!sort) { body.append(...withDetails(rows)); return; }
     const sorted = [...rows].sort((a, b) => {
       const x = a.stock?.[sort], y = b.stock?.[sort];
       if (x == null || y == null || x === '' || y === '') return Number(x == null || x === '') - Number(y == null || y === '');
       return (typeof x === 'string' ? x.localeCompare(y) : x - y) * (descending ? -1 : 1);
     });
-    body.append(...sorted);
+    body.append(...withDetails(sorted));
   }
   function changeSort(key, desc) {
     sort = key; descending = desc;
@@ -266,6 +341,7 @@
   function closeEditor() {
     if (!editor) return;
     const button = editor.button;
+    editor.expand.disabled = false;
     editor.remove(); editor = null; orderRows(); button.focus();
   }
   function edit(row, button) {
@@ -273,6 +349,8 @@
     const panel = document.createElement('tr'), container = document.createElement('td'), form = document.createElement('form');
     const target = document.createElement('input'), memo = document.createElement('input');
     const save = document.createElement('button'), cancel = document.createElement('button'), error = document.createElement('span');
+    panel.expand = row.querySelector('[data-expand]');
+    panel.expand.disabled = true;
     panel.button = button; editor = panel; container.colSpan = 10; form.className = 'watch-editor';
     target.type = 'number'; target.step = 'any'; target.value = row.stock.target ?? '';
     memo.maxLength = 200; memo.value = row.stock.memo;
@@ -300,6 +378,7 @@
       try {
         await request('/api/watchlist/' + encodeURIComponent(row.dataset.symbol), { method: 'DELETE' });
         if (editor?.button === button) closeEditor();
+        row.detail?.remove();
         row.remove(); rows.splice(rows.indexOf(row), 1);
         document.getElementById('watchlist-empty').hidden = !!rows.length;
         document.getElementById('watchlist-table').hidden = !rows.length;
@@ -318,6 +397,21 @@
     container.append(form); panel.append(container); row.after(panel); target.focus();
   }
   for (const row of rows) {
+    const expand = row.querySelector('[data-expand]');
+    expand.addEventListener('click', () => {
+      if (row.detail) {
+        row.detail.remove();
+        row.detail = null;
+      } else {
+        row.detail = document.createElement('tr');
+        row.detail.className = 'watch-detail';
+        add(row.detail, 'td').colSpan = 10;
+        fillDetail(row);
+        row.after(row.detail);
+      }
+      expand.textContent = row.detail ? '접기' : '펼치기';
+      expand.setAttribute('aria-expanded', String(Boolean(row.detail)));
+    });
     const button = row.querySelector('[data-edit]');
     button.addEventListener('click', () => edit(row, button));
   }

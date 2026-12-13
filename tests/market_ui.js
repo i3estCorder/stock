@@ -92,9 +92,17 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
   assert.match(text(ids['market-summary']), /1개월 수익률 -6.5%/);
   assert.match(text(ids['market-summary']), /52주 저점 근접 33개/);
   // Sectors sorted by the period return, empty values last.
-  const rows = ids['market-sectors'].children;
+  const sectors = ids['market-sectors'].children;
+  const rows = sectors.map(s => s.children[0]);
+  rows[1].click();
+  assert.equal(rows[1].attributes['aria-expanded'], 'true');
+  assert.equal(sectors[1].children[1].hidden, false);
+  assert.deepEqual(all(sectors[1].children[1], el => el.href?.startsWith('/stocks/')).map(el => el.href),
+    ['/stocks/AAA','/stocks/BBB']);
+  assert.deepEqual(view.leaders([1,3,4,7,6,2,5].map(n=>stock(String(n),'IT',n,0)), 'IT').map(s=>s.symbol),
+    ['7','6','5','4','3']);
   assert.deepEqual(rows.map(row => row.children[0].children[0].textContent), ['에너지', '정보기술', '기타']);
-  assert.equal(rows[1].children[0].href, '/screener?sector=%EC%A0%95%EB%B3%B4%EA%B8%B0%EC%88%A0');
+  assert.equal(sectors[1].children[1].children[1].href, '/screener?sector=%EC%A0%95%EB%B3%B4%EA%B8%B0%EC%88%A0');
   assert.equal(rows[1].children[1].children[0].style.right, '50%');
   assert.equal(rows[1].children[1].children[0].style.width, '50%');
   assert.equal(rows[0].children[1].children[0].style.width, (0.03 / 0.096 * 50) + '%');
@@ -121,7 +129,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
   await settle();
   assert.equal(calls.at(-1), '/api/market?index=NASDAQ100');
   assert.equal(urls.at(-1), '?period=1y&index=NASDAQ100');
-  assert.equal(ids['market-sectors'].children[0].children[0].href.includes('index=NASDAQ100'), true);
+  assert.equal(ids['market-sectors'].children[0].children[1].children[1].href.includes('index=NASDAQ100'), true);
   ids['market-indices'].children[0].click(); ids['market-periods'].children[1].click();
   await settle();
   assert.equal(urls.at(-1), '/market', 'default state clears the query');

@@ -72,11 +72,15 @@
     if (!(left > 0 && left <= Number(interval)*60)) return '';
     return String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
   }
+  function filingIndex(points, filed) {
+    if (!filed || !points.length || filed < points[0].time) return -1;
+    return points.findIndex(point => point.time >= filed);
+  }
   const precision = close => close < 1 ? 4 : 2;
   const cash = (value, close=value, korean=false) => korean ? Math.round(value).toLocaleString('ko-KR')+'원' : '$'+value.toFixed(precision(close));
   const signed = v => (v > 0 ? '+' : '') + v.toFixed(1)+'%';
   const extremeText = (v, close, time, interval, korean=false) => cash(v,close,korean)+' ('+signed((close/v-1)*100)+', '+dateLabel(time,interval)+')';
-  if (typeof module !== 'undefined') { module.exports = {histogramColor, extremeText, volumeLabel, dateLabel, cash, settings, futureTimes, countdownText}; return; }
+  if (typeof module !== 'undefined') { module.exports = {filingIndex, histogramColor, extremeText, volumeLabel, dateLabel, cash, settings, futureTimes, countdownText}; return; }
   window.openStockChart = symbol => {
     const L = LightweightCharts, $ = id => document.getElementById(id);
     const host = $('market-plot'), labels = $('plot-labels'), status = $('chart-message');
@@ -137,6 +141,60 @@
       else host.after(snapshot);
       printSnapshot = snapshot;
     }
+    const marks = $('filing-marks'), popup = $('filing-info');
+    let reports = [], highlighted, opener;
+    window.setFilingData = data => {
+      const yearEnd = data.years?.at(-1)?.end;
+      reports = data.quarters.filter(q => q.filed).map(q => {
+        const index = data.quarters.indexOf(q), previous = data.quarters[index-1]?.revenue;
+        const date = new Date(q.end), closing = new Date(yearEnd || q.end);
+        const delta = Math.round((date - closing) / (91.31 * 86400000));
+        const fiscal = yearEnd ? 'FY' + String(closing.getUTCFullYear()+Math.ceil(delta/4)).slice(-2) +
+          ' ' + (4 + delta - 4*Math.ceil(delta/4)) + '분기, ' : '';
+        const amount = q.revenue == null ? '-' : korean ? quarterView.won(q.revenue) : quarterView.amount(q.revenue) + 'B ' + data.currency;
+        const change = previous && q.revenue != null ? signed((q.revenue/previous-1)*100) : '-';
+        const margin = q.revenue && q.operating_income != null ? signed(q.operating_income/q.revenue*100) : '-';
+        return {...q, title:fiscal + q.end + ' 끝, ' + q.filed + ' 공시',
+          detail:'매출 ' + amount + ', 전 분기 대비 ' + change + ', 영업이익률 ' + margin};
+      });
+      if (more && !busy && !delay && points.length < wanted()) schedule(0, true);
+      marks.replaceChildren();
+      for (const q of reports) {
+        const button = node('button', '실적', 'filing-button');
+        button.type = 'button';
+        button.setAttribute('aria-label', q.title);
+        button.onclick = () => {
+          opener = button;
+          const jump = node('button', '분기 실적 표에서 보기');
+          jump.onclick = () => {
+            popup.hidden = true;
+            const row = $('quarter-' + q.end);
+            row.focus();
+            row.scrollIntoView({block:'center',inline:'nearest'});
+            row.classList.add('quarter-focus');
+            setTimeout(() => row.classList.remove('quarter-focus'), 1600);
+          };
+          popup.replaceChildren(node('strong', q.title), node('p', q.detail), jump);
+          popup.hidden = false;
+          jump.focus({preventScroll:true});
+        };
+        button.hidden = true;
+        marks.append(button);
+        q.button = button;
+      }
+      overlay();
+    };
+    window.highlightFiling = end => { highlighted = end; overlay(); };
+    document.addEventListener('pointerdown', event => {
+      if (!popup.contains(event.target) && !marks.contains(event.target)) popup.hidden = true;
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !popup.hidden) {
+        popup.hidden = true;
+        opener?.focus();
+        event.stopImmediatePropagation();
+      }
+    }, true);
     function drawOverlay() {
       labels.replaceChildren();
       if (!points.length || !chart) return;
@@ -150,6 +208,20 @@
       const first = range ? Math.max(0,Math.ceil(range.from)) : 0;
       const bars = range ? points.slice(first,Math.min(points.length,Math.floor(range.to)+1)) : [];
       const main = panes[0].getHeight();
+      for (const q of reports) {
+        const index = prefs.filings && ['1d','1w'].includes(prefs.interval) ? filingIndex(points,q.filed) : -1;
+        const x = index < 0 ? null : chart.timeScale().logicalToCoordinate(index);
+        q.button.hidden = x == null || x < 0 || x > width;
+        if (q.button.hidden && opener === q.button) popup.hidden = true;
+        if (q.button.hidden) continue;
+        q.button.style.left = x + 'px';
+        q.button.style.top = main - 27 + 'px';
+        if (highlighted === q.end) {
+          const line = node('span', '', 'filing-line');
+          line.style.left = x + 'px';
+          labels.append(line);
+        }
+      }
       if (prefs.profile) {
         const bands = I.profile(bars, prefs.params.profile.rows), most = Math.max(...bands.map(b => b.volume), 1);
         const all = bands.reduce((sum, b) => sum+b.volume, 0);
@@ -248,6 +320,8 @@
     }
     function build() {
       if (chart) chart.remove();
+      popup.hidden = true;
+      for (const q of reports) q.button.hidden = true;
       series={}; drawn=[]; bands={}; labels.replaceChildren();
       const size = resize();
       chart=L.createChart(host,{autoSize:true,layout:{background:{type:'solid',color:'#17171c'},textColor:'#8b8b94',attributionLogo:true,panes:{separatorColor:'#2f2f37',separatorHoverColor:'#393940'}},
@@ -344,7 +418,7 @@
       if(!r.ok)throw Error();return r.json();
     }
     // Enough candles for a full screen of the longest average.
-    const wanted = () => Math.max(300, ...INDICATORS.filter(item => prefs[item.key]).flatMap(item => item.lines
+    const wanted = () => Math.max(prefs.interval === '1d' && prefs.filings && reports.length ? 540 : 300, ...INDICATORS.filter(item => prefs[item.key]).flatMap(item => item.lines
       ? prefs[item.lines].filter(line => line.on).map(line => line.period+120)
       : Object.values(prefs.params[item.key]).map(value => value+120)));
     async function run(extend=false){

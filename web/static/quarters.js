@@ -24,6 +24,14 @@ if (typeof window !== 'undefined') window.showQuarters = data => {
   const section = document.getElementById('quarters-section'), quarters = data.quarters || [];
   const element = (tag, className, content) => { const node = document.createElement(tag); if (className) node.className = className; if (content !== undefined) node.textContent = content; return node; };
   if (!quarters.length) { section.hidden = true; return; }
+  window.setFilingData?.(data);
+  function bindFiling(row, quarter) {
+    if (!quarter.filed) return;
+    row.id = 'quarter-' + quarter.end;
+    row.tabIndex = 0;
+    row.onmouseenter = row.onfocus = () => window.highlightFiling(quarter.end);
+    row.onmouseleave = row.onblur = () => window.highlightFiling(null);
+  }
   const foreign = data.currency && data.currency !== 'USD';
   const korean = data.currency === 'KRW';
   document.getElementById('quarters-unit').textContent = korean ? '조원 또는 억원' : '10억 ' + (foreign ? data.currency : '달러');
@@ -38,6 +46,7 @@ if (typeof window !== 'undefined') window.showQuarters = data => {
     periods.forEach(period => header.append(element('th', period.estimated ? 'number estimated' : 'number',
       label(period.end) + (period.estimated ? ' (예상)' : ''))));
     Array.from(header.children).forEach(cell => cell.scope = 'col');
+    periods.forEach((q, index) => bindFiling(header.children[index + 1], q));
     table.tHead.replaceChildren(header);
     document.getElementById('quarters-body').replaceChildren(...[
       ['revenue', '매출', won], ['operating_income', '영업이익', won], ['net_income', '순이익', won],
@@ -58,6 +67,7 @@ if (typeof window !== 'undefined') window.showQuarters = data => {
   }
   document.getElementById('quarters-body').replaceChildren(...[...quarters].reverse().map(quarter => {
     const row = element('tr'), head = element('th', 'plain', label(quarter.end)); head.scope = 'row';
+    bindFiling(row, quarter);
     if (quarter.derived) head.append(element('small', 'quarter-derived', '연간에서 계산'));
     row.append(head);
     for (const [name, format] of [['revenue', formatAmount], ['operating_income', formatAmount], ['net_income', formatAmount], ['eps', value => eps(value, data.currency)]]) {

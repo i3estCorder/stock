@@ -23,7 +23,7 @@ WIKIDATA_URL = 'https://query.wikidata.org/sparql?format=json&query='
 TICKERS_URL = 'https://www.sec.gov/files/company_tickers.json'
 YEARS = 5
 # Bump when parsing changes so cached results are rebuilt.
-VERSION = 8  # Aggregate the latest cover counts across common share classes.
+VERSION = 9  # Include the first filing date of each quarter.
 # Nasdaq 100 members whose CIK Wikidata does not link to the ISIN. Checked against SEC tickers before use.
 KNOWN_CIKS = {'ALAB': 1736297, 'ARM': 1973239, 'ASML': 937966, 'CCEP': 1650107, 'CRWV': 1769628, 'FER': 1468522, 'TRI': 1075124}
 
@@ -733,10 +733,16 @@ def quarters(gaap, currency):
                    operating_income=first_quarterly(gaap, FLOWS['operating_income'], currency),
                    net_income=first_quarterly(gaap, FLOWS['net_income'], currency))
     figures['eps'] = quarterly_eps(gaap, currency, figures['net_income'])
+    dates = {}
+    for concept in set(REVENUE) | set(FLOWS['net_income']) | {REVENUE_WITH_TAX}:
+        for fact in filings(gaap, concept, currency):
+            if fact['form'] in ('10-Q', '10-K'):
+                end = fact['end']
+                dates[end] = min(dates.get(end, fact['filed']), fact['filed'])
     ends = sorted(set(figures['revenue']) | set(figures['net_income']))[-QUARTERS:]
     rows = []
     for end in ends:
-        row = dict(end=end, derived=any(figures[name].get(end, {}).get('derived') for name in figures))
+        row = dict(end=end, filed=dates.get(end), derived=any(figures[name].get(end, {}).get('derived') for name in figures))
         for name, values in figures.items():
             item = values.get(end)
             row[name], row[name+'_growth'] = (item['value'] if item else None), change(item)

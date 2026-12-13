@@ -174,6 +174,7 @@ def summarize(data, dart_data=None):
     quarters = merge_periods(quarters, dart_data.get('quarters', []))
     previous = {row['end'][:7]: row for row in quarters}
     for row in quarters:
+        row.setdefault("filed", None)
         end = row['end']
         earlier = previous.get(f'{int(end[:4])-1:04d}{end[4:7]}', {})
         for key in ('revenue', 'operating_income', 'net_income', 'eps'):

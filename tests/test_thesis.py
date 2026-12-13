@@ -24,6 +24,58 @@ def sample():
 
 
 class AdrThesisTests(unittest.TestCase):
+    def test_watchlist_theses(self):
+        stocks_list = [dict(symbol=s, name=s, market='NASDAQ') for s in
+                       ['FAIL', 'EMPTY', 'OK', 'OLD', 'SKHY', '000660', 'MU']]
+        stocks_list[4]['name'] = '회사(ADR)'
+        stocks_list[5].update(name='회사', market='KOSPI')
+        catalog = {s['symbol']:s for s in stocks_list}
+        self.enterContext(patch.object(stocks, 'resolve', side_effect=catalog.get))
+        self.enterContext(patch.object(stocks, 'named_watchlist', return_value=(stocks_list, None)))
+        self.enterContext(patch.object(stocks, 'cached_catalog', return_value=stocks_list))
+        def status(code, latest):
+            triggers = [dict(metric='price')] if code in ('MU','000660') else []
+            saved = dict(sample(), written=BASIS, basis=BASIS, triggers=triggers)
+            return dict(thesis=None if code == 'EMPTY' else saved, error=None)
+        def report(stock, saved, prices):
+            code = stock['symbol']
+            if code == 'FAIL':
+                raise ValueError()
+            trigger = dict(status='bad', label='가격', value='10')
+            return dict(basis='2026-12-03' if code == 'OLD' else BASIS,
+                        triggers=[trigger] if code == '000660' else [],
+                        items=[dict(key='cash', label='현금', value='2억', status='bad')] if code == 'MU' else
+                        [dict(key='per_vs_sector', label='PER', value='30', status='bad')])
+        self.enterContext(patch.object(thesis, 'status', side_effect=status))
+        self.enterContext(patch.object(stocks, 'checkup_report', side_effect=report))
+        quotes = self.enterContext(patch.object(stocks, 'quotes', return_value={}))
+        response = TestClient(app).get('/api/watchlist/theses')
+        self.assertEqual(response.headers['cache-control'], 'no-store')
+        rows = response.json()['theses']
+        self.assertEqual([r['symbol'] for r in rows], ['SKHY','MU','OLD','OK','EMPTY','FAIL'])
+        self.assertEqual([r['level'] for r in rows], ['alert','alert','stale','ok','none','error'])
+        self.assertEqual(rows[0]['basis_symbol'], '000660')
+        self.assertEqual(rows[0]['trigger_bad'], [dict(label='가격', value='10')])
+        self.assertEqual(rows[1]['check_bad'], [dict(label='현금', value='2억')])
+        self.assertTrue(rows[-1]['error'])
+        quotes.assert_called_once_with(['000660','MU'])
+
+    def test_watchlist_missing_financials(self):
+        listed = [dict(symbol=s, name=s, market='NASDAQ') for s in ('NEW', 'SAVED', 'FAIL')]
+        self.enterContext(patch.object(stocks, 'named_watchlist', return_value=(listed, None)))
+        self.enterContext(patch.object(stocks, 'resolve', side_effect={s['symbol']:s for s in listed}.get))
+        saved = dict(sample(), written=BASIS, basis=BASIS)
+        self.enterContext(patch.object(thesis, 'status', side_effect=lambda code, latest:
+            dict(thesis=saved if code == 'SAVED' else None, error=None)))
+        self.enterContext(patch.object(stocks, 'stock_summary', side_effect=[
+            thesis.fundamentals.Unavailable('없음'), thesis.fundamentals.Unavailable('없음'), OSError()]))
+        rows = TestClient(app).get('/api/watchlist/theses').json()['theses']
+        self.assertEqual([r['level'] for r in rows], ['none', 'error', 'error'])
+        self.assertTrue(rows[0]['financials_unavailable'])
+        self.assertIsNone(rows[0]['error'])
+        self.assertEqual(rows[1]['error'], '없음')
+        self.assertTrue(rows[2]['error'])
+
     def test_shared_thesis_checkup_and_history(self):
         client = TestClient(app)
         catalog = [dict(symbol='SKHY', market='NASDAQ', name='SK하이닉스(ADR)'),

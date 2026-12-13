@@ -40,7 +40,7 @@ def implied_growth(cash, market_cap):
 
 def reverse_dcf(row):
     cap, yield_ = row.get('market_cap'), row.get('fcf_yield')
-    base = dict(discount=DISCOUNT, terminal=TERMINAL, years=YEARS, growth=None, cash=None)
+    base = dict(market_cap=cap if peers.finite(cap) else None, discount=DISCOUNT, terminal=TERMINAL, years=YEARS, growth=None, cash=None)
     if row.get('sector') == FINANCIAL:
         return dict(base, note='금융사는 잉여현금흐름의 의미가 달라 계산하지 않습니다.')
     if not (peers.finite(cap) and cap > 0 and peers.finite(yield_)):

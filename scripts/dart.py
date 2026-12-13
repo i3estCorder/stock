@@ -132,7 +132,13 @@ def annual(date, rows):
 
 
 def quarterly(date, quarter, rows, previous, scope):
-    result = dict(end=date.isoformat(), basis=scope, derived=quarter == 4, equity=account(rows, 'equity'))
+    received = next((r.get('rcept_dt') or str(r.get('rcept_no', ''))[:8] for r in rows
+                     if r.get('rcept_dt') or r.get('rcept_no')), '')
+    try:
+        filed = dt.date.fromisoformat(received).isoformat()
+    except (TypeError, ValueError):
+        filed = None
+    result = dict(end=date.isoformat(), filed=filed, basis=scope, derived=quarter == 4, equity=account(rows, 'equity'))
     for name in FLOWS + ('eps',):
         value = account(rows, name)
         if quarter == 4:

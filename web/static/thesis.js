@@ -53,6 +53,7 @@
     if (model.error) node('p', result, model.error, 'error').setAttribute('role', 'alert');
     if (model.message) node('p', result, model.message).setAttribute('role', 'status');
     const thesis = data.thesis;
+    document.getElementById('next-event').hidden = true;
     function companies(title, items, reverse = false) {
       if (!items?.length) return;
       node('h4', result, title);
@@ -101,7 +102,18 @@
     companies('다른 투자 논리에서 언급', data.mentioned_by, true);
     list(result, '이럴 때 다시 본다', thesis.exits, 'thesis-exits');
     if (thesis.catalysts.length) {
-      node('h4', result, '일정');
+      const heading = node('h4', result, '일정');
+      heading.tabIndex = -1;
+      const today = new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Seoul'});
+      const next = thesis.catalysts.filter(item => /^\d{4}-\d{2}-\d{2}/.test(item.when) &&
+        item.when.slice(0,10) >= today && Number.isFinite(Date.parse(item.when.slice(0,10))))
+        .sort((a,b) => a.when.localeCompare(b.when))[0];
+      const button = document.getElementById('next-event');
+      if (next) {
+        button.hidden = false;
+        button.textContent = '다음 일정 ' + next.when.slice(5,10) + ' ' + next.event;
+        button.onclick = () => { heading.focus(); heading.scrollIntoView({block:'center'}); };
+      }
       const table = node('table', node('div', result, null, 'table-scroll'), null, 'matches-table');
       const header = node('tr', node('thead', table));
       ['시기', '이벤트', '메모'].forEach(title => node('th', header, title).scope = 'col');

@@ -29,9 +29,14 @@
 <td data-spark></td>
 <td class="number watch-price"><span class="sr-only">현재가</span><strong data-cell="price">-</strong><span class="sr-only">등락률</span><span data-cell="change">-</span></td>
 {% for key,label in metrics %}<td class="number watch-metric"><span class="watch-label">{{ label }}</span><span data-cell="{{ 'target' if key == 'target_gap' else key }}">-</span></td>{% endfor %}
-<td class="watch-actions"><button type="button" class="secondary" data-edit aria-label="{{ stock.name }} 편집" disabled>편집</button></td></tr>
+<td class="watch-actions"><button type="button" class="secondary" data-expand aria-expanded="false">펼치기</button><button type="button" class="secondary" data-edit aria-label="{{ stock.name }} 편집" disabled>편집</button></td></tr>
 {% endfor %}</tbody></table></div>
 <p id="watchlist-status" class="field-hint" role="status"></p></section>
+<section class="stock-section" id="watch-theses" aria-labelledby="theses-title"{% if not stocks %} hidden{% endif %}>
+<h2 id="theses-title">투자 논리 점검</h2>
+<p id="theses-summary" role="status">불러오는 중</p>
+<div id="theses-table"></div>
+</section>
 <section class="stock-section" aria-labelledby="catalyst-title">
 <h2 id="catalyst-title">다가오는 일정</h2>
 <p id="catalyst-status" class="field-hint" role="status"></p>
@@ -39,7 +44,7 @@
 {% if catalysts %}
 <div class="table-scroll catalyst-scroll"><table class="matches-table catalyst-table">
 <thead><tr><th scope="col">시기</th><th scope="col">종목</th><th scope="col">이벤트</th><th scope="col">메모</th></tr></thead>
-<tbody>{% for item in catalysts %}<tr>
+<tbody>{% for item in catalysts %}<tr data-event-symbol="{{ item.symbol }}">
 <td>{{ item.when }}</td><th scope="row" class="plain"><a href="/stocks/{{ item.symbol|urlencode }}">{{ item.name }}</a></th>
 <td>{{ item.event }}</td><td>{{ item.note }}</td>
 </tr>{% endfor %}</tbody></table></div>
@@ -48,4 +53,4 @@
 </section>
 <section class="stock-section" aria-labelledby="links-title"><h2 id="links-title">관심종목 연결</h2><div id="watch-links"></div></section>
 {% endblock %}
-{% block scripts %}<script src="/static/relations.js?v=2"></script><script src="/static/stocks.js?v=11"></script>{% endblock %}
+{% block scripts %}<script src="/static/relations.js?v=2"></script><script src="/static/stocks.js?v=16"></script>{% endblock %}

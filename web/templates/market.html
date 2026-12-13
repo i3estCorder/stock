@@ -11,7 +11,7 @@
 <div id="market-results" hidden>
 <div id="market-summary" class="market-summary"></div>
 <section aria-labelledby="sector-title"><h2 id="sector-title">섹터 강도</h2>
-<p class="muted market-note">수익률은 시가총액 가중 평균입니다. 상승 비율, 200일선 위 비율은 값이 있는 종목 기준이며, 고점과 저점 근접은 52주 고점 또는 저점과 3% 이내인 종목 수입니다. 섹터를 누르면 스크리너에서 그 섹터 종목을 봅니다.</p>
+<p class="muted market-note">수익률은 시가총액 가중 평균입니다. 상승 비율, 200일선 위 비율은 값이 있는 종목 기준이며, 고점과 저점 근접은 52주 고점 또는 저점과 3% 이내인 종목 수입니다. 섹터를 누르면 시가총액 상위 5개 종목을 봅니다.</p>
 <ol id="market-sectors" class="market-sectors"></ol>
 </section>
 <section aria-labelledby="heatmap-title"><h2 id="heatmap-title">히트맵</h2>
@@ -21,4 +21,4 @@
 </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/market.js?v=2"></script>{% endblock %}
+{% block scripts %}<script src="/static/market.js?v=3"></script>{% endblock %}

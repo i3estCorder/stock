@@ -26,6 +26,17 @@ SNAPSHOT = dict(requested_session='2026-12-11', stocks=ROWS)
 
 
 class FairValueTests(unittest.TestCase):
+    def test_browser_calculation(self):
+        for growth, discount, terminal in [(-.2, .06, 0), (.03, .09, .025), (.4, .14, .04)]:
+            with patch.multiple(f, DISCOUNT=discount, TERMINAL=terminal):
+                cap = f.present_value(100, growth)
+                script = f"""const v=require('./web/static/fair_value.js');
+                console.log(v.presentValue(100,{growth},{discount},{terminal},10),
+                  v.impliedGrowth(100,{cap},{discount},{terminal},10));"""
+                value, rate = map(float, subprocess.check_output(['node','-e',script], cwd=ROOT).split())
+                self.assertAlmostEqual(value / cap, 1, places=7)
+                self.assertAlmostEqual(rate, f.implied_growth(100, cap), places=7)
+
     def test_sector_multiples(self):
         result = f.estimate(SNAPSHOT, 'A')
         prices = {item['key']: item['price'] for item in result['methods']}

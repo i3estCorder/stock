@@ -549,6 +549,14 @@ def named_watchlist():
     return stocks, error
 
 
+@router.get('/api/watchlist/names')
+def watchlist_names():
+    stocks, _ = named_watchlist()
+    return JSONResponse(dict(stocks=[dict(symbol=s['symbol'], name=s['name'],
+                                         market_label=s.get('market_label', s.get('market', '')))
+                                     for s in stocks]), headers=NO_STORE)
+
+
 @router.get('/api/watchlist/links')
 def watchlist_links():
     stocks, _ = named_watchlist()
@@ -657,7 +665,7 @@ def thesis_summary(symbol, korean=False):
     try:
         return stock_summary(symbol, korean)
     except fundamentals.Unavailable as exc:
-        raise HTTPException(404, str(exc), headers=NO_STORE) from None
+        raise HTTPException(404, str(exc), headers=NO_STORE) from exc
     except (OSError, ValueError, KeyError, TypeError):
         raise HTTPException(503, ('국내' if korean else 'SEC') + ' 재무 데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.', headers=NO_STORE) from None
 
@@ -665,6 +673,21 @@ def thesis_summary(symbol, korean=False):
 @router.get('/api/stocks/{symbol}/checkup')
 def checkup_api(symbol: str):
     stock = thesis_stock(symbol)
+    saved = thesis.status(stock['symbol'], None)['thesis']
+    report = checkup_report(stock, saved, trigger_prices({stock['symbol']: saved}))
+    return JSONResponse(report, headers=NO_STORE)
+
+
+def trigger_prices(saved_by_symbol):
+    symbols = [code for code, saved in saved_by_symbol.items() if saved and
+               any(item['metric'] in ('price', 'per') for item in saved['triggers'])]
+    try:
+        return quotes(symbols) if symbols else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def checkup_report(stock, saved, prices):
     symbol = stock['symbol']
     korean = is_korean(stock)
     summary = thesis_summary(symbol, korean)
@@ -677,19 +700,69 @@ def checkup_api(symbol: str):
     except (OSError, ValueError, KeyError, TypeError):
         value = None
     report = checkup.checks(summary, value)
-    saved = thesis.status(symbol, None)['thesis']
     triggers = saved['triggers'] if saved else []
-    price = None
-    if any(item['metric'] in ('price', 'per') for item in triggers):
-        try:
-            price = quotes([symbol])[symbol]['price']
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
+    price = prices.get(symbol, {}).get('price')
     per = next((item['own'] for item in (value or {}).get('methods', []) if item['key'] == 'per'), None)
     if korean:
         per = naver.valuation(summary)['per']
     report['triggers'] = checkup.triggers(summary, triggers, price, per if per and per > 0 else None)
-    return JSONResponse(report, headers=NO_STORE)
+    return report
+
+
+@router.get('/api/watchlist/theses')
+def watchlist_theses():
+    catalog = cached_catalog()
+    rows, pending, saved_by_symbol = [], [], {}
+    for stock in named_watchlist()[0]:
+        symbol = stock['symbol']
+        row = dict(symbol=symbol, name=stock['name'], basis_symbol=symbol, has_thesis=False,
+                   written=None, position=None, conviction=None, basis=None, latest=None, stale=False,
+                   trigger_bad=[], trigger_count=0, check_bad=[], level='error', error=None)
+        try:
+            basis = thesis_stock(symbol, catalog)
+            code = basis['symbol']
+            if code in saved_by_symbol:
+                continue
+            row['basis_symbol'] = code
+            state = thesis.status(code, None)
+            saved = saved_by_symbol[code] = state['thesis']
+            if saved:
+                row.update({key: saved[key] for key in ('written', 'position', 'conviction', 'basis')})
+                row.update(has_thesis=True, trigger_count=len(saved['triggers']))
+            if state['error']:
+                row['error'] = state['error']
+            else:
+                pending.append((row, basis, saved))
+        except HTTPException as exc:
+            row['error'] = exc.detail
+        rows.append(row)
+
+    prices = trigger_prices(saved_by_symbol)
+    for row, stock, saved in pending:
+        try:
+            report = checkup_report(stock, saved, prices)
+            latest = report['basis']
+            row.update(latest=latest, stale=bool(row['basis'] and latest and latest > row['basis']),
+                       trigger_bad=[dict(label=t['label'], value=t['value']) for t in report['triggers']
+                                    if t['status'] == 'bad'],
+                       check_bad=[dict(label=i['label'], value=i['value']) for i in report['items']
+                                  if i['status'] == 'bad' and i['key'] != 'per_vs_sector'])
+            if row['trigger_bad'] or row['check_bad']:
+                row['level'] = 'alert'
+            elif row['stale']:
+                row['level'] = 'stale'
+            else:
+                row['level'] = 'ok' if saved else 'none'
+        except HTTPException as exc:
+            if not saved and isinstance(exc.__cause__, fundamentals.Unavailable):
+                row.update(level='none', financials_unavailable=True)
+            else:
+                row['error'] = exc.detail
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError):
+            row['error'] = '투자 논리를 점검하지 못했습니다.'
+    levels = ('alert', 'stale', 'ok', 'none', 'error')
+    rows.sort(key=lambda row: levels.index(row['level']))
+    return JSONResponse(dict(theses=rows), headers=NO_STORE)
 
 
 def thesis_basis(summary):
