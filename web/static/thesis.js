@@ -26,7 +26,7 @@
   const button = document.getElementById('thesis-write');
   const result = document.getElementById('thesis-result');
   const checks = document.getElementById('thesis-checks');
-  let timer, pending = false, data = {}, history = [], historyDetails, financialError;
+  let timer, pending = false, data = {}, history = [], historyDetails, financialError, missingReport = false;
 
   function node(tag, parent, text, name) {
     const item = document.createElement(tag);
@@ -37,15 +37,33 @@
   }
 
   function render() {
+    section.hidden = missingReport && !data.mentioned_by?.length && !data.thesis;
     const model = view(data);
-    button.disabled = model.running || pending || Boolean(financialError);
+    button.disabled = model.running || pending || Boolean(financialError) || missingReport;
     button.textContent = model.button;
     const wasOpen = historyDetails?.open;
     result.replaceChildren();
     if (model.error) node('p', result, model.error, 'error').setAttribute('role', 'alert');
     if (model.message) node('p', result, model.message).setAttribute('role', 'status');
     const thesis = data.thesis;
-    if (!thesis) return;
+    function companies(title, items, reverse = false) {
+      if (!items?.length) return;
+      node('h4', result, title);
+      const ul = node('ul', result);
+      for (const item of items) {
+        const li = node('li', ul);
+        const label = window.stockRelations.labels[item.relation];
+        if (!reverse) node('span', li, label, 'thesis-badge');
+        window.stockRelations.name(li, item.symbol, item.name).className = 'thesis-company-name';
+        if (reverse) node('span', li, ' 투자 논리에서 이 종목을 ' + label + (label === '인수 대상' ? '으로' : '로') + ' 언급');
+        if (data.watched?.includes(item.symbol)) node('small', li, ' 관심종목', 'thesis-meta');
+        node('span', li, ' ' + item.note, 'thesis-company-note');
+      }
+    }
+    if (!thesis) {
+      companies('다른 투자 논리에서 언급', data.mentioned_by, true);
+      return;
+    }
     const previous = history[0];
     let meta = model.meta;
     if (previous) {
@@ -65,6 +83,8 @@
     const columns = node('div', result, null, 'thesis-columns');
     list(columns, '근거', thesis.pillars);
     list(columns, '리스크', thesis.risks);
+    companies('관련 회사', thesis.related);
+    companies('다른 투자 논리에서 언급', data.mentioned_by, true);
     list(result, '이럴 때 다시 본다', thesis.exits, 'thesis-exits');
     if (thesis.catalysts.length) {
       node('h4', result, '일정');
@@ -109,7 +129,7 @@
     button.disabled = true;
     try {
       const oldState = data.state;
-      data = await request('/thesis', method);
+      data = {...data, ...await request('/thesis', method)};
       if (data.thesis && data.state !== 'running') {
         try { history = (await request('/thesis/history', 'GET')).history; } catch {}
         if (oldState === 'running') loadChecks();
@@ -156,7 +176,8 @@
         checks.replaceChildren();
         node('p', checks, error.message, 'error').setAttribute('role', 'alert');
       } else if (error.status === 404) {
-        section.hidden = true;
+        missingReport = true;
+        render();
         clearTimeout(timer);
       } else {
         checks.replaceChildren();

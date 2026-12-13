@@ -31,16 +31,28 @@ async function testConflict() {
     hidden: false, addEventListener() {}, createElement: element,
     getElementById(id) { return elements[id] ??= {...element(), dataset: {symbol: 'AAPL'}}; }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/static/thesis.js'), 'utf8'), {
+  const context = {window: {},
     document, clearTimeout() {},
     setTimeout() { assert.fail('409 응답 뒤에는 상태를 다시 조회하지 않아야 합니다.'); },
     async fetch(url, {method}) {
       requests.push(method);
       if (method === 'POST') return {ok: false, status: 409, json: async () => ({detail: message})};
-      return {ok: true, json: async () => url.endsWith('/checkup') ? {items: []} : {state: 'idle'}};
+      return {ok: true, json: async () => url.endsWith('/checkup') ? {items: []} : url.endsWith('/history') ? {history: []} :
+        {state: 'idle', watched:['000660'], thesis:{...saved, pillars:[],risks:[],exits:[],catalysts:[],
+          related:[{symbol:'000660', name:'SK하이닉스', relation:'supplier', note:'관계 근거'}]},
+         mentioned_by:[{symbol:'MU', name:'마이크론', relation:'target', note:'역방향 근거'}]}};
     }
-  });
+  };
+  for (const file of ['relations', 'thesis'])
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/static/' + file + '.js'), 'utf8'), context);
   await new Promise(resolve => setImmediate(resolve));
+  const groups = elements['thesis-result'].children;
+  const items = title => groups[groups.findIndex(el => el.textContent === title) + 1].children[0].children;
+  const related = items('관련 회사'), reverse = items('다른 투자 논리에서 언급');
+  assert.deepEqual(related.map(n => n.textContent.trim()), ['공급사','SK하이닉스','관심종목','관계 근거']);
+  assert.equal(related[1].href, '/stocks/000660');
+  assert.equal(reverse[0].href, '/stocks/MU');
+  assert.equal(reverse[1].textContent, ' 투자 논리에서 이 종목을 인수 대상으로 언급');
   const button = elements['thesis-write'];
   await button.click();
   assert.equal(button.disabled, false);
@@ -48,7 +60,7 @@ async function testConflict() {
   const [alert] = elements['thesis-result'].children;
   assert.equal(alert.attrs.role, 'alert');
   assert.equal(alert.textContent, message);
-  assert.deepEqual(requests, ['GET', 'GET', 'POST']);
+  assert.deepEqual(requests, ['GET', 'GET', 'GET', 'POST']);
 }
 
 testConflict().catch(error => {

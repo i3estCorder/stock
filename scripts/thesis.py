@@ -17,6 +17,7 @@ import fairvalue
 import fundamentals
 import peers
 import screener
+import stock_search
 
 FOLDER = Path(__file__).resolve().parents[1] / 'data' / 'thesis'
 LOCK = threading.Lock()
@@ -47,6 +48,9 @@ SCHEMA = object_schema(dict(
         metric=dict(type='string', enum=['revenue', 'revenue_qoq', 'revenue_yoy', 'operating_margin', 'price', 'per']),
         op=dict(type='string', enum=['below', 'above']), value=dict(type='number'), text=STRING,
     )), 0, 4),
+    related=array_schema(object_schema(dict(name=STRING, symbol=dict(type='string', minLength=0),
+        relation=dict(type='string', enum=['customer', 'supplier', 'competitor', 'partner', 'target', 'acquirer']),
+        note=STRING)), 0, 6),
     catalysts=array_schema(object_schema(dict(when=STRING, event=STRING, note=dict(type='string', minLength=0))), 0, 5),
 ))
 
@@ -78,7 +82,7 @@ def estimate(snapshot, symbol):
 
 
 HISTORY_FIELDS = ('written', 'basis', 'position', 'conviction', 'statement')
-PREVIOUS_FIELDS = HISTORY_FIELDS + ('pillars', 'exits')
+PREVIOUS_FIELDS = HISTORY_FIELDS + ('pillars', 'exits', 'related')
 
 
 def read_saved(path, symbol):
@@ -89,7 +93,7 @@ def read_saved(path, symbol):
         basis = date.fromisoformat(basis).isoformat()
     if saved['symbol'] != symbol or saved['source'] != 'ai':
         raise ValueError('저장된 종목 정보가 일치하지 않습니다.')
-    for key in ('changes', 'triggers'):
+    for key in ('changes', 'triggers', 'related'):
         saved.setdefault(key, [])
     return dict(clean({key: saved[key] for key in SCHEMA['properties']}, SCHEMA),
                 symbol=symbol, written=written, basis=basis, source='ai')
@@ -126,7 +130,81 @@ def history(symbol):
     return entries
 
 
+def normalize_related(symbol, items):
+    stocks = stock_search.cached_catalog() if items else []
+    known = {stock['symbol'] for stock in stocks}
+    seen = {symbol}
+    result = []
+    for item in items:
+        code = item['symbol'].upper()
+        if not stocks:
+            code = code if re.fullmatch(r'[A-Z0-9.\-]{1,30}', code) else ''
+        elif code not in known:
+            matches = stock_search.ranked(item['name'], stocks, 1, exact=True)
+            code = matches[0]['symbol'] if matches else ''
+        if code and code in seen:
+            continue
+        seen.add(code)
+        result.append(dict(item, symbol=code))
+    return result
+
+
+def company_aliases(catalog):
+    domestic = {s['name']: s['symbol'] for s in catalog if stock_search.is_korean(s)}
+    return {s['symbol']: domestic[name] for s in catalog
+            if not stock_search.is_korean(s) and s['name'].endswith('(ADR)')
+            and (name := s['name'][:-5].strip()) in domestic}
+
+
+def watched_symbols(symbols, aliases):
+    companies = {aliases.get(s, s) for s in symbols}
+    linked = [adr for adr, local in aliases.items() if local in companies]
+    return list(dict.fromkeys([*symbols, *(aliases.get(s, s) for s in symbols), *linked]))
+
+
+def mentions(symbol, catalog=None):
+    catalog = stock_search.cached_catalog() if catalog is None else catalog
+    aliases = company_aliases(catalog)
+    company = aliases.get(symbol, symbol)
+    names = {s['symbol']: s['name'] for s in catalog}
+    rows = []
+    for path in sorted(FOLDER.glob('*.json')):
+        if aliases.get(path.stem, path.stem) == company:
+            continue
+        try:
+            saved = read_saved(path, path.stem)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        for item in saved['related']:
+            if aliases.get(item['symbol'], item['symbol']) == company:
+                rows.append(dict(item, symbol=path.stem, name=names.get(path.stem, path.stem), written=saved['written']))
+    return rows
+
+
+def watch_links(stocks):
+    names = {s['symbol']: s['name'] for s in stocks}
+    catalog = stock_search.cached_catalog()
+    aliases = company_aliases(catalog)
+    companies = {aliases.get(s, s) for s in names}
+    names.update({s['symbol']: s['name'] for s in catalog})
+    pairs = {}
+    for symbol in watched_symbols([s['symbol'] for s in stocks], aliases):
+        company = aliases.get(symbol, symbol)
+        saved = status(symbol, None)['thesis']
+        for item in saved['related'] if saved else []:
+            other = item['symbol']
+            other_company = aliases.get(other, other)
+            if other_company not in companies or other_company == company:
+                continue
+            key = tuple(sorted((company, other_company)))
+            pair = pairs.setdefault(key, dict(symbol=symbol, name=names[symbol], other=other,
+                                             other_name=names[other], mentions=[]))
+            pair['mentions'].append(dict(symbol=symbol, relation=item['relation'], note=item['note']))
+    return list(pairs.values())
+
+
 def save(symbol, thesis):
+    thesis = dict(thesis, related=normalize_related(symbol, thesis.get('related', [])))
     path = FOLDER / (symbol + '.json')
     try:
         previous = read_saved(path, symbol)
@@ -195,7 +273,10 @@ def generate(symbol, *, korean=False):
         data['previous'] = {key: previous[key] for key in PREVIOUS_FIELDS}
     prompt = ('개인 투자자를 위한 반증 가능한 투자 논리를 한국어로 작성하세요. 앱 데이터를 우선 사용하세요. ' +
               ('웹 검색은 DART 공시, KIND, 증권사 리포트 요약, 국내 언론에서 확인하세요. ' if korean else '') +
-              '웹 검색은 최근 실적 발표, 가이던스, 발표 예정일, 제품과 사업 이슈 확인에만 사용하세요. '
+              '웹 검색은 최근 실적 발표, 가이던스, 발표 예정일, 제품과 사업 이슈, 회사 관계 확인에만 사용하세요. '
+              'related에는 앱 데이터나 웹 검색으로 확인한 회사만 넣으세요. 한글 표기가 있으면 한글 이름을 쓰고 '
+              '매출 비중이 큰 고객, 핵심 공급사, 직접 경쟁사 등 중요도 순으로 쓰세요. symbol은 확실할 때만 쓰고 '
+              '모르면 비우세요. note에 근거와 확인된 수치나 출처를 한 문장으로 쓰고 이전 related의 변화는 changes에 쓰세요. '
               'exits는 분기 매출이 전 분기보다 줄면 같은 수치 조건으로 쓰고, 리스크도 근거만큼 구체적으로 쓰세요. '
               '확인하지 못한 것은 확인 안 됨이라고 표시하고 지어내지 마세요. 각 항목은 한두 문장, '
               '숫자에는 단위를 붙이고 추정 날짜는 (추정)이라고 표시하세요. '

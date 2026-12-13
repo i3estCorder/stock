@@ -69,7 +69,56 @@
   }
   const calendar = document.getElementById('catalyst-calendar');
   let calendarRevision = 0;
+  function add(parent, tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    parent.append(node);
+    return node;
+  }
+  let linksRevision = 0;
+  async function refreshLinks() {
+    const container = document.getElementById('watch-links');
+    if (!container) return;
+    const revision = ++linksRevision;
+    try {
+      const {links} = await request('/api/watchlist/links');
+      if (revision !== linksRevision) return;
+      container.replaceChildren();
+      if (!links.length) {
+        container.textContent = '투자 논리에서 서로 언급한 관심종목이 아직 없습니다.';
+        return;
+      }
+      const wrapper = add(container, 'div', undefined, 'table-scroll');
+      const table = add(wrapper, 'table', undefined, 'matches-table');
+      const header = add(add(table, 'thead'), 'tr');
+      for (const label of ['종목', '관계', '상대 종목', '근거']) add(header, 'th', label).scope = 'col';
+      for (const pair of links) {
+        const body = add(table, 'tbody');
+        for (const [index, mention] of pair.mentions.entries()) {
+          const row = add(body, 'tr');
+          if (index === 0) {
+            const source = add(row, 'th', undefined, 'plain');
+            source.scope = 'rowgroup';
+            source.rowSpan = pair.mentions.length;
+            window.stockRelations.name(source, pair.symbol, pair.name);
+          }
+          add(row, 'td', mention.symbol + ' 기준 ' + window.stockRelations.labels[mention.relation]);
+          if (index === 0) {
+            const other = add(row, 'td');
+            other.rowSpan = pair.mentions.length;
+            window.stockRelations.name(other, pair.other, pair.other_name);
+          }
+          add(row, 'td', mention.note);
+        }
+      }
+    } catch {
+      if (revision === linksRevision) container.textContent = '관심종목 연결을 불러오지 못했습니다.';
+    }
+  }
+  refreshLinks();
   async function refreshCalendar() {
+    refreshLinks();
     if (!calendar) return;
     const revision = ++calendarRevision;
     const status = document.getElementById('catalyst-status');
@@ -77,13 +126,6 @@
       const {catalysts} = await request('/api/watchlist/catalysts');
       if (revision !== calendarRevision) return;
       status.textContent = '';
-      function add(parent, tag, text, className) {
-        const node = document.createElement(tag);
-        if (text !== undefined) node.textContent = text;
-        if (className) node.className = className;
-        parent.append(node);
-        return node;
-      }
       calendar.replaceChildren();
       if (!catalysts.length) {
         add(calendar, 'p', '투자 논리를 쓴 관심종목의 일정이 여기에 모입니다.');

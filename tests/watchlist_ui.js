@@ -36,6 +36,9 @@ const context = { document, window, URLSearchParams, location: { search: '', pat
     let data = { stocks, session:'2026-12-11' };
     if (options.method === 'DELETE') removed = path;
     if (path.endsWith('/note')) saved = data = JSON.parse(options.body);
+    if (path === '/api/watchlist/links') data = {links:[{symbol:'MU', name:'마이크론', other:'000660',
+      other_name:'SK하이닉스', mentions:[{symbol:'MU',relation:'competitor',note:'긴 근거'},
+        {symbol:'000660',relation:'partner',note:'두 번째 근거'}]}]};
     if (path === '/api/watchlist/catalysts') {
       calendarCalls++;
       data = {catalysts: calendarCalls === 1 ? [] : [
@@ -46,11 +49,17 @@ const context = { document, window, URLSearchParams, location: { search: '', pat
     return {ok:true, json:async () => data};
   }
 };
+vm.runInNewContext(fs.readFileSync('web/static/relations.js','utf8'), context);
 vm.runInNewContext(fs.readFileSync('web/static/stocks.js','utf8'), context);
 const cell = key => rows[0].querySelector('[data-cell=' + key + ']');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   await settle();
+  const [first, second] = document.getElementById('watch-links').children[0].children[0].children[1].children;
+  assert.equal(first.children[0].rowSpan, 2);
+  assert.equal(first.children[2].children[0].href, '/stocks/000660');
+  assert.deepEqual([first.children[1].textContent, first.children[3].textContent], ['MU 기준 경쟁사', '긴 근거']);
+  assert.deepEqual(second.children.map(node => node.textContent), ['000660 기준 협력사', '두 번째 근거']);
   assert.equal(cell('change').textContent,'+10.0%');
   assert.match(cell('change').className,/positive/);
   assert.match(cell('high52_gap').className,/negative/);

@@ -461,7 +461,10 @@ html{scroll-padding-top:68px}
 .thesis h3 small { color:var(--muted); font-size:13px; font-weight:normal; }
 .thesis-check { display:grid; grid-template-columns:4em 8em minmax(0,1fr); gap:10px; align-items:start; padding:8px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
 .thesis-check small { display:block; color:var(--muted); font-size:12px; }
-.thesis-badge { text-align:center; border-radius:4px; background:var(--soft); color:var(--muted); font-size:12px; }
+.thesis-badge { display:inline-block; padding:2px 6px; text-align:center; border-radius:4px; background:var(--soft); color:var(--muted); font-size:12px; }
+.thesis-company-name { font-weight:600; }
+.thesis-company-note { color:var(--muted); margin-inline-start:4px; }
+.thesis li .thesis-badge { margin-right:6px; }
 .thesis-badge.good { color:var(--good); background:color-mix(in srgb,var(--good) 10%,white); }
 .thesis-badge.watch, .thesis-stale { color:var(--watch); background:color-mix(in srgb,var(--watch) 10%,white); }
 .thesis-badge.bad { color:var(--bad); background:color-mix(in srgb,var(--bad) 10%,white); }
@@ -530,3 +533,7 @@ html{scroll-padding-top:68px}
 .stock-page .estimated { color:var(--muted); background:var(--soft); }
 .stock-page .bar-column.estimated { background:transparent; }
 .stock-page .bar-column.estimated .bar-area i { opacity:.45; }
+
+#watch-links table { table-layout:fixed; overflow-wrap:anywhere; white-space:normal; }
+#watch-links th:last-child { width:40%; }
+@media(max-width:620px) { #watch-links :is(th,td) { padding:6px; } }

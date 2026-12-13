@@ -27,7 +27,7 @@ import thesis
 import candles
 import naver
 from toss_api import last_session, NEW_YORK
-from stock_search import is_korean, resolve, search
+from stock_search import cached_catalog, is_korean, resolve, search
 
 ROOT = Path(__file__).resolve().parents[1]
 WATCHLIST = ROOT/'data'/'watchlist.json'
@@ -549,6 +549,12 @@ def named_watchlist():
     return stocks, error
 
 
+@router.get('/api/watchlist/links')
+def watchlist_links():
+    stocks, _ = named_watchlist()
+    return JSONResponse(dict(links=thesis.watch_links(stocks)), headers=NO_STORE)
+
+
 @router.get('/api/watchlist/catalysts')
 def watchlist_catalysts():
     stocks, _ = named_watchlist()
@@ -692,7 +698,9 @@ def thesis_api(symbol: str):
         latest = thesis_basis(thesis_summary(symbol, is_korean(stock)))
     except (HTTPException, ValueError, KeyError, TypeError):
         latest = None
-    return JSONResponse(thesis.status(symbol, latest), headers=NO_STORE)
+    catalog = cached_catalog()
+    return JSONResponse(dict(thesis.status(symbol, latest), mentioned_by=thesis.mentions(symbol, catalog),
+                             watched=thesis.watched_symbols(watched(), thesis.company_aliases(catalog))), headers=NO_STORE)
 
 
 @router.get('/api/stocks/{symbol}/thesis/history')

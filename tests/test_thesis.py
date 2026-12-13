@@ -20,7 +20,7 @@ BASIS = '2026-09-03'
 
 def sample():
     return dict(position='long', conviction='medium', statement=' 근거\u2014검토\u00b7기록 ',
-                pillars=['가']*3, risks=['나']*3, exits=['다'], catalysts=[], changes=[], triggers=[])
+                pillars=['가']*3, risks=['나']*3, exits=['다'], related=[], catalysts=[], changes=[], triggers=[])
 
 
 class ThesisTests(unittest.TestCase):
@@ -42,6 +42,53 @@ class ThesisTests(unittest.TestCase):
 
     def mock_result(self, **payload):
         self.run_cli.return_value = subprocess.CompletedProcess([], 0, json.dumps(payload), '')
+
+    def test_related_companies(self):
+        catalog = [dict(symbol=s, name=n, market='NASDAQ') for s, n in
+                   [('MU', '마이크론'), ('GOOGL', '알파벳'), ('NVDA', '엔비디아')]]
+        self.enterContext(patch.object(thesis.stock_search, 'cached_catalog', return_value=catalog))
+        def item(symbol, name, relation='customer'):
+            return dict(symbol=symbol, name=name, relation=relation, note='공시 근거')
+        def save(symbol, items):
+            thesis.save(symbol, dict(sample(), symbol=symbol, written=BASIS, basis=BASIS, source='ai', related=items))
+        save('MU', [item('mu', '자기'), item('BAD', '알파벳'), item('googl', '중복'),
+                    item('NVDA', '엔비디아'), item('', '비상장')])
+        save('GOOGL', [item('MU', '마이크론', 'supplier')])
+        (self.folder/'broken.json').write_text('{')
+        rows = thesis.status('MU', None)['thesis']['related']
+        self.assertEqual([r['symbol'] for r in rows], ['GOOGL', 'NVDA', ''])
+        self.assertEqual(thesis.mentions('GOOGL'), [dict(rows[0], symbol='MU', name='마이크론', written=BASIS)])
+        with patch.object(stocks, 'named_watchlist', return_value=(catalog[:2], None)):
+            links = self.client.get('/api/watchlist/links').json()['links']
+        self.assertEqual(len(links), 1)
+        self.assertEqual([m['relation'] for m in links[0]['mentions']], ['customer', 'supplier'])
+        with self.assertRaises(ValueError):
+            thesis.clean(dict(sample(), related=[item('', '이름', 'unknown')]), thesis.SCHEMA)
+        path = self.folder/'MU.json'
+        old = json.loads(path.read_text())
+        del old['related']
+        path.write_text(json.dumps(old))
+        self.assertEqual(thesis.read_saved(path, 'MU')['related'], [])
+
+    def test_adr_company_links(self):
+        catalog = [dict(symbol=s, name=n, market=m) for s, n, m in [
+            ('MU', '마이크론', 'NASDAQ'), ('ABC', '반도체(ADR)', 'NYSE'),
+            ('123456', '반도체', 'KOSDAQ'), ('XYZ', '다른 반도체(ADR)', 'NYSE')]]
+        self.enterContext(patch.object(thesis.stock_search, 'cached_catalog', return_value=catalog))
+        related = dict(symbol='123456', name='반도체', relation='supplier', note='공시')
+        thesis.save('MU', dict(sample(), symbol='MU', written=BASIS, basis=BASIS, source='ai', related=[related]))
+        aliases = thesis.company_aliases(catalog)
+        self.assertEqual(aliases, {'ABC': '123456'})
+        self.assertEqual(thesis.watched_symbols(['ABC'], aliases), ['ABC', '123456'])
+        self.assertEqual(thesis.watched_symbols(['123456'], aliases), ['123456', 'ABC'])
+        self.assertEqual(thesis.mentions('ABC')[0]['symbol'], 'MU')
+        self.assertEqual(thesis.watch_links(catalog[:2])[0]['other'], '123456')
+
+    def test_related_without_catalog(self):
+        with patch.object(thesis.stock_search, 'cached_catalog', return_value=[]):
+            items = [dict(name='회사', symbol=s, relation='supplier', note='근거')
+                     for s in ['abc', 'ABC', 'MU', '../abc', '123456']]
+            self.assertEqual([r['symbol'] for r in thesis.normalize_related('MU', items)], ['ABC', '', '123456'])
 
     def test_save_stale_and_corrupt(self):
         self.mock_result(structured_output=sample())

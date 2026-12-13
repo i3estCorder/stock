@@ -42,21 +42,34 @@ def catalog():
         return list(stocks.values())
 
 
+def cached_catalog():
+    try:
+        return json.loads(CACHE.read_text())['stocks']
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
 def normalized(text):
     return ''.join(text.casefold().split())
 
 
 def search(query, limit=12, *, us_only=False):
+    return ranked(query, catalog(), limit, us_only=us_only) if normalized(query) else []
+
+
+def ranked(query, stocks, limit=12, *, us_only=False, exact=False):
     query = normalized(query)
     if not query:
         return []
     matched = []
-    for stock in catalog():
+    for stock in stocks:
         if us_only and is_korean(stock):
             continue
         symbol, name = normalized(stock['symbol']), normalized(stock['name'])
         if query == symbol or query == name:
             group = 0
+        elif exact:
+            continue
         elif name.startswith(query):
             group = 1
         elif query in symbol or query in name:
@@ -66,8 +79,8 @@ def search(query, limit=12, *, us_only=False):
         matched.append((group, stock))
     domestic_caps, us_caps = {}, {}
     if any(is_korean(stock) for _, stock in matched):
-        from naver import market_caps
-        domestic_caps = market_caps()
+        import naver
+        domestic_caps = (naver.fundamentals.read_cache(naver.CACHE / 'market_caps.json', None) or {}) if exact else naver.market_caps()
     if any(not is_korean(stock) for _, stock in matched):
         from screener import read
         us_caps = {row['symbol']: row.get('market_cap') for row in (read() or {}).get('stocks', [])}
