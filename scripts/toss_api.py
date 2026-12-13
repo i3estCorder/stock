@@ -20,10 +20,12 @@ KST = ZoneInfo('Asia/Seoul')
 NEW_YORK = ZoneInfo('America/New_York')
 
 
-def last_session(now=None):
-    """Last New York weekday whose regular session has closed."""
-    now = (now or dt.datetime.now(NEW_YORK)).astimezone(NEW_YORK)
-    date = now.date() if now.time() >= dt.time(16, 30) else now.date()-dt.timedelta(days=1)
+def last_session(now=None, *, korean=False):
+    """Last weekday past the market's daily candle cutoff."""
+    zone = KST if korean else NEW_YORK
+    cutoff = dt.time(16) if korean else dt.time(16, 30)
+    now = (now or dt.datetime.now(zone)).astimezone(zone)
+    date = now.date() if now.time() >= cutoff else now.date()-dt.timedelta(days=1)
     while date.weekday() > 4:
         date -= dt.timedelta(days=1)
     return date
@@ -184,6 +186,11 @@ def validate(raw):
     return dict(timestamp=stamp.isoformat(), **values, currency=raw['currency'])
 
 
+def session_date(candle):
+    stamp = timestamp(candle['timestamp'])
+    return (stamp.astimezone(KST) if candle.get('currency') == 'KRW' else stamp).date()
+
+
 def fetch(symbol, bars, end, access, allow_partial=False, page_pause=1.05, before_request=None):
     """Last `bars` adjusted daily candles dated on or before `end`, oldest first."""
     # Noon UTC on the following day accommodates both US and Korean daily labels.
@@ -203,7 +210,7 @@ def fetch(symbol, bars, end, access, allow_partial=False, page_pause=1.05, befor
             if key in seen and seen[key] != candle:
                 raise ValueError('Conflicting candle values across pages')
             seen[key] = candle
-        ordered = [v for _, v in sorted(seen.items()) if timestamp(v['timestamp']).date() <= end]
+        ordered = [v for _, v in sorted(seen.items()) if session_date(v) <= end]
         if len({v['currency'] for v in ordered}) > 1:
             raise ValueError('Mixed currencies in candle history')
         if len(ordered) >= bars:

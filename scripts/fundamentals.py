@@ -823,15 +823,20 @@ def growth_rate(years, name, span):
     return (last/first)**(1/span)-1
 
 
-def score(years):
+def score(years, *, reported_ratios=False):
     last = years[-1]
     percent = lambda value: f'{value*100:.1f}%'
     times = lambda value: f'{value:.2f}배'
     debt = ratio(last['liabilities'], last['equity'])
+    if reported_ratios and debt is None:
+        debt = last.get('debt_ratio')
+    roe = ratio(last['net_income'], last['equity'])
+    if reported_ratios and roe is None:
+        roe = last.get('roe')
     impaired = last['equity'] is not None and last['equity'] <= 0
     cash = [y['free_cash'] for y in years if y['free_cash'] is not None]
     financial = last['current_assets'] is None or last['current_liabilities'] is None
-    stability = [] if financial else [
+    stability = [] if financial and not reported_ratios else [
         ('부채비율 (부채 / 자본)', debt, 3, .5, times, '3배 이상 0점, 0.5배 이하 100점'),
         ('유동비율', ratio(last['current_assets'], last['current_liabilities']), .5, 2, times, '0.5배 이하 0점, 2배 이상 100점'),
         (f'잉여현금흐름 흑자 비율 ({len(cash)}년)', sum(v > 0 for v in cash)/len(cash) if len(cash) >= 3 else None, 0, 1, percent, '흑자를 낸 해의 비율'),
@@ -845,10 +850,13 @@ def score(years):
         ('profitability', '수익성', [
             ('영업이익률', ratio(last['operating_income'], last['revenue']), 0, .30, percent, '0% 이하 0점, 30% 이상 100점'),
             ('순이익률', ratio(last['net_income'], last['revenue']), 0, .20, percent, '0% 이하 0점, 20% 이상 100점'),
-            ('자기자본이익률 (ROE)', ratio(last['net_income'], last['equity']), 0, .25, percent, '0% 이하 0점, 25% 이상 100점'),
+            ('자기자본이익률 (ROE)', roe, 0, .25, percent, '0% 이하 0점, 25% 이상 100점'),
         ]),
         ('stability', '재무 안정성', stability),
     ]
+    if reported_ratios and len(years) < 4:
+        groups[0][2].append(('순이익 전년 대비', growth_rate(years, 'net_income', 1), -.10, .25, percent,
+                             '-10% 이하 0점, 25% 이상 100점'))
     result = []
     for name, label, rules in groups:
         items: list[dict] = [dict(label=title, value=form(value), score=scale(value, low, high), rule=rule)
@@ -859,7 +867,7 @@ def score(years):
         note = None
         if len(items) < 2:
             note = ('유동자산 또는 유동부채를 공시하지 않아 계산하지 않습니다. 은행, 보험 등 금융사에 흔합니다.'
-                    if name == 'stability' and financial else '계산할 수 있는 항목이 2개 미만입니다.')
+                    if name == 'stability' and financial and not reported_ratios else '계산할 수 있는 항목이 2개 미만입니다.')
         elif missing:
             note = '제외한 항목: '+', '.join(missing)
         result.append(dict(name=name, label=label, items=items, note=note,

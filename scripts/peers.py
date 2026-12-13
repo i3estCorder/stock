@@ -8,6 +8,8 @@ GROUPS = (('가치', ('per', 'pbr', 'psr', 'fcf_yield')),
           ('안정성', ('debt_ratio', 'current_ratio')),
           ('배당', ('dividend_yield',)),
           ('주가', ('return_1y',)))
+KOREA_GROUPS = tuple((label, ('revenue_growth_1y', 'eps_growth') if label == '성장' else keys)
+                     for label, keys in GROUPS)
 KEYS = tuple(key for _, keys in GROUPS for key in keys)
 LOWER = {'per', 'pbr', 'psr', 'debt_ratio'}
 # Valuation multiples and the debt ratio mean nothing when negative (losses or negative equity),
@@ -64,7 +66,7 @@ def metric(key, row, rows):
     return result
 
 
-def standing(snapshot, symbol):
+def standing(snapshot, symbol, groups=GROUPS):
     """Sector rank of every field in KEYS for one stock, or a message when it cannot be ranked."""
     snapshot = snapshot or {}
     row = next((item for item in snapshot.get('stocks', []) if item.get('symbol') == symbol), None)
@@ -75,7 +77,7 @@ def standing(snapshot, symbol):
         return dict(base, message='섹터 정보가 없어 섹터 순위를 계산하지 않습니다.')
     rows = members(snapshot, row['sector'])
     return dict(base, sector=row['sector'], count=len(rows), message=None,
-                groups=[dict(label=label, metrics=[metric(key, row, rows) for key in keys]) for label, keys in GROUPS])
+                groups=[dict(label=label, metrics=[metric(key, row, rows) for key in keys]) for label, keys in groups])
 
 
 def ranks(snapshot, symbols):

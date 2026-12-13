@@ -117,7 +117,7 @@ def group(rows, interval):
     previous = None
     for row in rows:
         stamp = toss.timestamp(row['timestamp'])
-        date = stamp.date()
+        date = toss.session_date(row)
         if interval.isdigit():
             seconds = int(interval)*60
             # The source labels the end of each minute. Shift KST into the chart's UTC clock.
@@ -142,8 +142,13 @@ def chart(symbol, interval, extend, adjusted=True):
     rows, more = load(symbol, base, extend, adjusted)
     if not rows:
         raise ValueError('Empty history')
+    if base == '1d' and rows[-1]['currency'] == 'KRW':
+        end = toss.last_session(korean=True)
+        rows = [row for row in rows if toss.session_date(row) <= end]
+        if not rows:
+            raise ValueError('완료된 일봉이 없습니다.')
     points = group(rows, interval)
     daily = rows[-252:] if base == '1d' else []
     return dict(interval=interval, currency=rows[-1]['currency'], more=more, points=points,
-                last_stamp=rows[-1]['timestamp'], daily_range=[min(r['lowPrice'] for r in daily),
+                last_stamp=rows[-1]['timestamp'], session=toss.session_date(rows[-1]).isoformat() if base == '1d' and rows[-1]['currency'] == 'KRW' else None, daily_range=[min(r['lowPrice'] for r in daily),
                 max(r['highPrice'] for r in daily)] if daily else None)

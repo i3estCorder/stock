@@ -1,0 +1,492 @@
+{
+  "annual": {
+    "itemCode": "005930",
+    "financePeriodType": "annual",
+    "financeInfo": {
+      "itemCode": "005930",
+      "trTitleList": [
+        {
+          "isConsensus": "N",
+          "title": "2023.12.",
+          "key": "202312"
+        },
+        {
+          "isConsensus": "N",
+          "title": "2024.12.",
+          "key": "202412"
+        },
+        {
+          "isConsensus": "N",
+          "title": "2025.12.",
+          "key": "202512"
+        },
+        {
+          "isConsensus": "Y",
+          "title": "2026.12.",
+          "key": "202612"
+        }
+      ],
+      "rowList": [
+        {
+          "title": "매출액",
+          "columns": {
+            "202512": {
+              "value": "3,336,059",
+              "cx": null
+            },
+            "202612": {
+              "value": "7,207,182",
+              "cx": null
+            },
+            "202312": {
+              "value": "2,589,355",
+              "cx": null
+            },
+            "202412": {
+              "value": "3,008,709",
+              "cx": null
+            }
+          }
+        },
+        {
+          "title": "영업이익",
+          "columns": {
+            "202512": {
+              "value": "436,011",
+              "cx": null
+            },
+            "202612": {
+              "value": "3,828,630",
+              "cx": null
+            },
+            "202312": {
+              "value": "65,670",
+              "cx": null
+            },
+            "202412": {
+              "value": "327,260",
+              "cx": null
+            }
+          }
+        },
+        {
+          "title": "당기순이익",
+          "columns": {
+            "202512": {
+              "value": "452,068",
+              "cx": null
+            },
+            "202612": {
+              "value": "3,065,967",
+              "cx": null
+            },
+            "202312": {
+              "value": "154,871",
+              "cx": null
+            },
+            "202412": {
+              "value": "344,514",
+              "cx": null
+            }
+          }
+        },
+        {
+          "title": "ROE",
+          "columns": {
+            "202512": {
+              "value": "10.85",
+              "cx": null
+            },
+            "202612": {
+              "value": "53.72",
+              "cx": null
+            },
+            "202312": {
+              "value": "4.15",
+              "cx": null
+            },
+            "202412": {
+              "value": "9.03",
+              "cx": null
+            }
+          }
+        },
+        {
+          "title": "부채비율",
+          "columns": {
+            "202512": {
+              "value": "29.94",
+              "cx": null
+            },
+            "202612": {
+              "value": "-",
+              "cx": null
+            },
+            "202312": {
+              "value": "25.36",
+              "cx": null
+            },
+            "202412": {
+              "value": "27.93",
+              "cx": null
+            }
+          }
+        },
+        {
+          "title": "EPS",
+          "columns": {
+            "202512": {
+              "value": "6,564",
+              "cx": null
+            },
+            "202612": {
+              "value": "45,451",
+              "cx": null
+            },
+            "202312": {
+              "value": "2,131",
+              "cx": null
+            },
+            "202412": {
+              "value": "4,950",
+              "cx": null
+            }
+          }
+        }
+      ]
+    }
+  },
+  "quarter": {
+    "itemCode": "005930",
+    "financePeriodType": "quarter",
+    "financeInfo": {
+      "itemCode": "005930",
+      "trTitleList": [
+        {
+          "isConsensus": "N",
+          "title": "2025.09.",
+          "key": "202509"
+        },
+        {
+          "isConsensus": "N",
+          "title": "2025.12.",
+          "key": "202512"
+        },
+        {
+          "isConsensus": "N",
+          "title": "2026.03.",
+          "key": "202603"
+        },
+        {
+          "isConsensus": "N",
+          "title": "2026.06.",
+          "key": "202606"
+        },
+        {
+          "isConsensus": "N",
+          "title": "2026.09.",
+          "key": "202609"
+        },
+        {
+          "isConsensus": "Y",
+          "title": "2026.12.",
+          "key": "202612"
+        }
+      ],
+      "rowList": [
+        {
+          "title": "매출액",
+          "columns": {
+            "202509": {
+              "value": "860,617",
+              "cx": null
+            },
+            "202609": {
+              "value": "1,952,532",
+              "cx": null
+            },
+            "202606": {
+              "value": "1,714,995",
+              "cx": null
+            },
+            "202603": {
+              "value": "1,338,734",
+              "cx": null
+            },
+            "202512": {
+              "value": "938,374",
+              "cx": null
+            },
+            "202612": {
+              "value": "2,200,773",
+              "cx": null
+            }
+          }
+        },
+        {
+          "title": "영업이익",
+          "columns": {
+            "202509": {
+              "value": "121,661",
+              "cx": null
+            },
+            "202609": {
+              "value": "1,074,405",
+              "cx": null
+            },
+            "202606": {
+              "value": "894,924",
+              "cx": null
+            },
+            "202603": {
+              "value": "572,328",
+              "cx": null
+            },
+            "202512": {
+              "value": "200,737",
+              "cx": null
+            },
+            "202612": {
+              "value": "1,290,364",
+              "cx": null
+            }
+          }
+        },
+        {
+          "title": "당기순이익",
+          "columns": {
+            "202509": {
+              "value": "122,257",
+              "cx": null
+            },
+            "202609": {
+              "value": "751,361",
+              "cx": null
+            },
+            "202606": {
+              "value": "716,245",
+              "cx": null
+            },
+            "202603": {
+              "value": "472,253",
+              "cx": null
+            },
+            "202512": {
+              "value": "196,417",
+              "cx": null
+            },
+            "202612": {
+              "value": "1,003,778",
+              "cx": null
+            }
+          }
+        },
+        {
+          "title": "ROE",
+          "columns": {
+            "202509": {
+              "value": "8.37",
+              "cx": null
+            },
+            "202609": {
+              "value": "42.26",
+              "cx": null
+            },
+            "202606": {
+              "value": "31.39",
+              "cx": null
+            },
+            "202603": {
+              "value": "19.16",
+              "cx": null
+            },
+            "202512": {
+              "value": "10.85",
+              "cx": null
+            },
+            "202612": {
+              "value": "-",
+              "cx": null
+            }
+          }
+        },
+        {
+          "title": "부채비율",
+          "columns": {
+            "202509": {
+              "value": "26.64",
+              "cx": null
+            },
+            "202609": {
+              "value": "28.94",
+              "cx": null
+            },
+            "202606": {
+              "value": "31.10",
+              "cx": null
+            },
+            "202603": {
+              "value": "30.15",
+              "cx": null
+            },
+            "202512": {
+              "value": "29.94",
+              "cx": null
+            },
+            "202612": {
+              "value": "-",
+              "cx": null
+            }
+          }
+        },
+        {
+          "title": "EPS",
+          "columns": {
+            "202509": {
+              "value": "1,783",
+              "cx": null
+            },
+            "202609": {
+              "value": "11,312",
+              "cx": null
+            },
+            "202606": {
+              "value": "10,718",
+              "cx": null
+            },
+            "202603": {
+              "value": "6,993",
+              "cx": null
+            },
+            "202512": {
+              "value": "2,864",
+              "cx": null
+            },
+            "202612": {
+              "value": "15,236",
+              "cx": null
+            }
+          }
+        }
+      ]
+    }
+  },
+  "integration": {
+    "itemCode": "005930",
+    "industryCode": "278",
+    "stockName": "삼성전자",
+    "totalInfos": [
+      {
+        "code": "lastClosePrice",
+        "key": "전일",
+        "value": "186,900"
+      },
+      {
+        "code": "openPrice",
+        "key": "시가",
+        "value": "182,000",
+        "compareToPreviousPrice": {
+          "code": "5",
+          "text": "하락",
+          "name": "FALLING"
+        }
+      },
+      {
+        "code": "highPrice",
+        "key": "고가",
+        "value": "182,000",
+        "compareToPreviousPrice": {
+          "code": "5",
+          "text": "하락",
+          "name": "FALLING"
+        }
+      },
+      {
+        "code": "lowPrice",
+        "key": "저가",
+        "value": "175,900",
+        "compareToPreviousPrice": {
+          "code": "5",
+          "text": "하락",
+          "name": "FALLING"
+        }
+      },
+      {
+        "code": "accumulatedTradingVolume",
+        "key": "거래량",
+        "value": "23,603,364"
+      },
+      {
+        "code": "accumulatedTradingValue",
+        "key": "대금",
+        "value": "4조 1,901억"
+      },
+      {
+        "code": "marketValue",
+        "key": "시총",
+        "value": "1,049조 4,070억"
+      },
+      {
+        "code": "foreignRate",
+        "key": "외인소진율",
+        "value": "45.98%"
+      },
+      {
+        "code": "highPriceOf52Weeks",
+        "key": "52주 최고",
+        "value": "380,000"
+      },
+      {
+        "code": "lowPriceOf52Weeks",
+        "key": "52주 최저",
+        "value": "102,700"
+      },
+      {
+        "code": "per",
+        "key": "PER",
+        "value": "5.64배",
+        "valueDesc": "2026.09."
+      },
+      {
+        "code": "eps",
+        "key": "EPS",
+        "value": "31,809원",
+        "valueDesc": "2026.09."
+      },
+      {
+        "code": "cnsPer",
+        "key": "추정PER",
+        "value": "3.95배"
+      },
+      {
+        "code": "cnsEps",
+        "key": "추정EPS",
+        "value": "45,451원"
+      },
+      {
+        "code": "pbr",
+        "key": "PBR",
+        "value": "1.93배",
+        "valueDesc": "2026.09."
+      },
+      {
+        "code": "bps",
+        "key": "BPS",
+        "value": "92,903원",
+        "valueDesc": "2026.09."
+      },
+      {
+        "code": "dividendYieldRatio",
+        "key": "배당수익률",
+        "value": "3.16%",
+        "valueDesc": "2025.12."
+      },
+      {
+        "code": "dividend",
+        "key": "주당배당금",
+        "value": "5,913원",
+        "valueDesc": "2025.12."
+      }
+    ]
+  }
+}

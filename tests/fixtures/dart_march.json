@@ -1,0 +1,13 @@
+{
+  "company": {"status": "000", "acc_mt": "03"},
+  "business_year": 2026,
+  "today": "2025-10-01",
+  "11013": {
+    "status": "000",
+    "list": [{"account_id": "ifrs-full_Revenue", "account_nm": "매출액", "thstrm_amount": "100", "currency": "KRW"}]
+  },
+  "11012": {
+    "status": "000",
+    "list": [{"account_id": "ifrs-full_Revenue", "account_nm": "매출액", "thstrm_amount": "120", "currency": "KRW"}]
+  }
+}

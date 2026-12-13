@@ -1,0 +1,243 @@
+{
+  "11013": {
+    "status": "000",
+    "list": [
+      {
+        "account_id": "custom",
+        "account_nm": "영업수익",
+        "thstrm_amount": "1",
+        "thstrm_add_amount": "1",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Revenue",
+        "account_nm": "매출액",
+        "thstrm_amount": "75",
+        "thstrm_add_amount": "75",
+        "frmtrm_q_amount": "50",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "dart_OperatingIncomeLoss",
+        "account_nm": "영업이익",
+        "thstrm_amount": "10",
+        "thstrm_add_amount": "10",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_ProfitLoss",
+        "account_nm": "당기순이익",
+        "thstrm_amount": "8",
+        "thstrm_add_amount": "8",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Equity",
+        "account_nm": "자본총계",
+        "thstrm_amount": "500",
+        "thstrm_add_amount": "",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Liabilities",
+        "account_nm": "부채총계",
+        "thstrm_amount": "100",
+        "thstrm_add_amount": "",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      }
+    ]
+  },
+  "11012": {
+    "status": "000",
+    "list": [
+      {
+        "account_id": "custom",
+        "account_nm": "영업수익",
+        "thstrm_amount": "1",
+        "thstrm_add_amount": "1",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Revenue",
+        "account_nm": "매출액",
+        "thstrm_amount": "80",
+        "thstrm_add_amount": "155",
+        "frmtrm_q_amount": "64",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "dart_OperatingIncomeLoss",
+        "account_nm": "영업이익",
+        "thstrm_amount": "12",
+        "thstrm_add_amount": "22",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_ProfitLoss",
+        "account_nm": "당기순이익",
+        "thstrm_amount": "10",
+        "thstrm_add_amount": "18",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Equity",
+        "account_nm": "자본총계",
+        "thstrm_amount": "500",
+        "thstrm_add_amount": "",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Liabilities",
+        "account_nm": "부채총계",
+        "thstrm_amount": "100",
+        "thstrm_add_amount": "",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      }
+    ]
+  },
+  "11014": {
+    "status": "000",
+    "list": [
+      {
+        "account_id": "custom",
+        "account_nm": "영업수익",
+        "thstrm_amount": "1",
+        "thstrm_add_amount": "1",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Revenue",
+        "account_nm": "매출액",
+        "thstrm_amount": "95",
+        "thstrm_add_amount": "250",
+        "frmtrm_q_amount": "80",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "dart_OperatingIncomeLoss",
+        "account_nm": "영업이익",
+        "thstrm_amount": "14",
+        "thstrm_add_amount": "36",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_ProfitLoss",
+        "account_nm": "당기순이익",
+        "thstrm_amount": "12",
+        "thstrm_add_amount": "30",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Equity",
+        "account_nm": "자본총계",
+        "thstrm_amount": "500",
+        "thstrm_add_amount": "",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Liabilities",
+        "account_nm": "부채총계",
+        "thstrm_amount": "100",
+        "thstrm_add_amount": "",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      }
+    ]
+  },
+  "11011": {
+    "status": "000",
+    "list": [
+      {
+        "account_id": "custom",
+        "account_nm": "영업수익",
+        "thstrm_amount": "1",
+        "thstrm_add_amount": "1",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Revenue",
+        "account_nm": "매출액",
+        "thstrm_amount": "350",
+        "thstrm_add_amount": "350",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "dart_OperatingIncomeLoss",
+        "account_nm": "영업이익",
+        "thstrm_amount": "60",
+        "thstrm_add_amount": "60",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_ProfitLoss",
+        "account_nm": "당기순이익",
+        "thstrm_amount": "50",
+        "thstrm_add_amount": "50",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Equity",
+        "account_nm": "자본총계",
+        "thstrm_amount": "500",
+        "thstrm_add_amount": "",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_Liabilities",
+        "account_nm": "부채총계",
+        "thstrm_amount": "100",
+        "thstrm_add_amount": "",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "ifrs-full_CashFlowsFromUsedInOperatingActivities",
+        "account_nm": "영업활동현금흐름",
+        "thstrm_amount": "70",
+        "thstrm_add_amount": "",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      },
+      {
+        "account_id": "custom",
+        "account_nm": "유형자산의 취득",
+        "thstrm_amount": "-19",
+        "thstrm_add_amount": "",
+        "frmtrm_q_amount": "",
+        "currency": "KRW"
+      }
+    ]
+  },
+  "shares": {
+    "status": "000",
+    "list": [
+      {
+        "se": "우선주",
+        "distb_stock_co": "50"
+      },
+      {
+        "se": "보통주",
+        "distb_stock_co": "1,000"
+      }
+    ]
+  }
+}

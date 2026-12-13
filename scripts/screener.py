@@ -311,7 +311,7 @@ def new_listings(listed, members, rows, access, quotes, member_infos):
 def collect(progress):
     with LOCK:
         STATE.update(stage='financials', history_error=None)
-    listed = {fundamentals.key(item['symbol']): item for item in stock_search.catalog()}
+    listed = {fundamentals.key(item['symbol']): item for item in stock_search.catalog() if not stock_search.is_korean(item)}
     members = {}
     for index, symbols in (('SP500', fundamentals.sp500()), ('NASDAQ100', fundamentals.nasdaq100())):
         for symbol in symbols:
@@ -408,7 +408,9 @@ def fetch_technicals(symbol, session, pace):
     candles, _ = toss.fetch(symbol, 253, session, toss.token(), allow_partial=True,
                             page_pause=0, before_request=pace)
     metrics = technical_values(candles)
-    closes = [[item['timestamp'][:10], price] for item in candles
+    if candles and candles[-1].get('currency') == 'KRW':
+        metrics['technical_date'] = toss.session_date(candles[-1]).isoformat()
+    closes = [[toss.session_date(item).isoformat() if item.get('currency') == 'KRW' else item['timestamp'][:10], price] for item in candles
               if (price := finite(item.get('closePrice'))) and price > 0]
     fundamentals.write_cache(technical_path(symbol), dict(version=TECHNICAL_VERSION,
                               session=session.isoformat(), metrics=metrics, closes=closes))
