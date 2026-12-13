@@ -31,6 +31,7 @@
 <section class="stock-section thesis" id="thesis-section" aria-labelledby="thesis-title">
 <div class="thesis-heading"><h2 id="thesis-title">투자 논리</h2><button type="button" class="secondary" id="thesis-write" disabled>AI로 투자 논리 쓰기</button></div>
 <p>앱 데이터로 매일 계산하는 점검과, Claude가 쓴 투자 논리입니다. 투자 권유가 아닙니다.</p>
+<p id="thesis-origin" hidden></p>
 <h3>자동 점검 <small id="thesis-basis"></small></h3><div id="thesis-checks"></div>
 <div class="thesis-ai"><h3>AI 투자 논리</h3><div id="thesis-result"></div></div>
 </section>
@@ -52,4 +53,4 @@
 {% endif %}
 {% endblock %}
 {% block sources %}{% if korean %}<span>가격은 토스증권 API, 재무는 <span id="domestic-footer-source">네이버 증권(비공식)</span>입니다.</span>{% else %}{{ super() }}{% endif %}{% endblock %}
-{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=62"></script><script src="/static/chart_registry.js?v=63"></script><script src="/static/chart_settings.js?v=62"></script><script src="/static/stock_chart.js?v=68"></script><script src="/static/quarters.js?v=4"></script><script src="/static/stock.js?v=60"></script><script src="/static/fields.js?v=2"></script><script src="/static/sector_rank.js?v=4"></script><script src="/static/fair_value.js?v=4"></script><script src="/static/relations.js?v=2"></script><script src="/static/thesis.js?v=8"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=62"></script><script src="/static/chart_registry.js?v=63"></script><script src="/static/chart_settings.js?v=62"></script><script src="/static/stock_chart.js?v=68"></script><script src="/static/quarters.js?v=4"></script><script src="/static/stock.js?v=60"></script><script src="/static/fields.js?v=2"></script><script src="/static/sector_rank.js?v=4"></script><script src="/static/fair_value.js?v=4"></script><script src="/static/relations.js?v=2"></script><script src="/static/thesis.js?v=10"></script>{% endif %}{% endblock %}

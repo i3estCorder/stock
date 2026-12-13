@@ -38,6 +38,13 @@
 
   function render() {
     section.hidden = missingReport && !data.mentioned_by?.length && !data.thesis;
+    const origin = document.getElementById('thesis-origin');
+    origin.hidden = !data.basis_symbol || data.basis_symbol === symbol;
+    if (!origin.hidden) {
+      origin.textContent = '국내 원주 ' + data.basis_name + '(';
+      window.stockRelations.name(origin, data.basis_symbol, data.basis_symbol);
+      node('span', origin, ')의 재무와 투자 논리를 보여 줍니다.');
+    }
     const model = view(data);
     button.disabled = model.running || pending || Boolean(financialError) || missingReport;
     button.textContent = model.button;
@@ -71,6 +78,13 @@
       else meta += `, ${convictions[previous.conviction]}에서 ${convictions[thesis.conviction].slice(4)}으로 (${previous.written} 대비)`;
     }
     node('p', result, meta, 'thesis-meta');
+    if (thesis.peers_used?.length) {
+      const line = node('p', result, '참고한 다른 투자 논리: ', 'thesis-meta');
+      thesis.peers_used.forEach((code, index) => {
+        if (index) node('span', line, ', ');
+        window.stockRelations.name(line, code, code);
+      });
+    }
     if (model.stale) node('p', result, model.stale, 'thesis-stale');
     node('p', result, thesis.statement, 'thesis-statement');
     function list(parent, title, values, style) {

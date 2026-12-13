@@ -23,6 +23,45 @@ def sample():
                 pillars=['가']*3, risks=['나']*3, exits=['다'], related=[], catalysts=[], changes=[], triggers=[])
 
 
+class AdrThesisTests(unittest.TestCase):
+    def test_shared_thesis_checkup_and_history(self):
+        client = TestClient(app)
+        catalog = [dict(symbol='SKHY', market='NASDAQ', name='SK하이닉스(ADR)'),
+                   dict(symbol='000660', market='KOSPI', name='SK하이닉스'),
+                   dict(symbol='OTHER', market='NYSE', name='다른 회사(ADR)')]
+        lookup = {stock['symbol']: stock for stock in catalog}
+        self.enterContext(patch.object(stocks, 'resolve', side_effect=lambda code: lookup.get(code.upper())))
+        self.enterContext(patch.object(stocks, 'cached_catalog', return_value=catalog))
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.multiple(thesis, FOLDER=folder, STATES={}))
+        saved = dict(sample(), symbol='000660', basis=BASIS, written=BASIS, source='ai')
+        thesis.save('000660', saved)
+        thesis.save('000660', saved)
+        domestic = self.enterContext(patch.object(stocks.naver, 'load', return_value=dict(
+            quarters=[], years=[], currency='KRW', portal={})))
+        self.enterContext(patch.object(stocks.naver, 'industry_snapshot', return_value=(None, False)))
+        us = self.enterContext(patch.object(stocks.fundamentals, 'load', side_effect=thesis.fundamentals.Unavailable('자료 없음')))
+        url = '/api/stocks/SKHY'
+        get = client.get(url+'/thesis').json()
+        self.assertEqual((get['basis_symbol'], get['basis_name'], get['thesis']['symbol']), ('000660', 'SK하이닉스', '000660'))
+        self.assertEqual(len(client.get(url+'/thesis/history').json()['history']), 1)
+        self.assertEqual(client.get(url+'/checkup').status_code, 200)
+        with patch.object(thesis.threading, 'Thread') as thread:
+            post = client.post(url+'/thesis')
+            self.assertEqual((post.status_code, post.json()['basis_symbol']), (202, '000660'))
+            self.assertEqual(thread.call_args.kwargs['args'], ('000660', True))
+            self.assertEqual(client.get('/api/stocks/000660/thesis').json()['state'], 'running')
+            conflict = client.post('/api/stocks/000660/thesis')
+            self.assertEqual((conflict.status_code, conflict.json()['detail']), (409, '이미 작성하고 있습니다.'))
+        self.assertTrue(all(call.args == ('000660',) for call in domestic.call_args_list))
+        us.assert_not_called()
+        self.assertFalse((folder/'SKHY.json').exists())
+        for path in ['checkup', 'thesis', 'thesis/history']:
+            self.assertEqual(client.get('/api/stocks/bad%3Acode/'+path).status_code, 404)
+        self.assertEqual(client.post('/api/stocks/OTHER/thesis').status_code, 404)
+        us.assert_called_once_with('OTHER')
+
+
 class ThesisTests(unittest.TestCase):
     def setUp(self):
         stack = self.enterContext(ExitStack())
@@ -90,6 +129,45 @@ class ThesisTests(unittest.TestCase):
                      for s in ['abc', 'ABC', 'MU', '../abc', '123456']]
             self.assertEqual([r['symbol'] for r in thesis.normalize_related('MU', items)], ['ABC', '', '123456'])
 
+    def test_peer_context_priority_alias_limit_and_prompt(self):
+        catalog = [dict(symbol='ADR', name='회사(ADR)', market='NYSE'),
+                   dict(symbol='123456', name='회사', market='KOSPI')]
+        self.enterContext(patch.object(thesis.stock_search, 'cached_catalog', return_value=catalog))
+        self.enterContext(patch.object(stocks, 'watched', return_value=['ADR', 'BROKEN', 'A', 'B', 'C', 'D', 'E']))
+        def reference(code):
+            return dict(name=code, symbol=code, relation='customer', note='근거')
+        for code, targets in [('MU', ['123456', 'Z']), ('123456', ['Y']), ('R', ['MU']),
+                              ('Z', []), ('Y', []), *[(s, []) for s in 'ABCDE']]:
+            record = dict(sample(), symbol=code, written=BASIS, basis=BASIS, source='ai', related=[
+                reference(s) for s in targets], statement='가'*350, risks=['나'*250]*3, exits=['다'*250])
+            thesis.atomic_write(self.folder/(code+'.json'), record)
+        (self.folder/'BROKEN.json').write_text('{')
+        self.assertEqual(thesis.read_saved(self.folder/'MU.json', 'MU')['peers_used'], [])
+        rows = thesis.peer_context('ADR')
+        self.assertEqual([r['symbol'] for r in rows], ['Y', 'MU', 'A', 'B', 'C', 'D'])
+        self.assertEqual([r['via'] for r in rows[:3]], ['related', 'mentioned_by', 'watchlist'])
+        self.assertEqual(rows[1]['relation'], 'customer')
+        self.assertEqual(rows[1]['related'][0], dict(symbol='123456', name='123456', relation='customer'))
+        self.assertEqual([len(rows[1]['statement']), len(rows[1]['risks'][0]), len(rows[1]['exits'][0])],
+                         [300, 200, 200])
+        self.mock_result(structured_output=sample())
+        thesis.generate('MU')
+        payload = json.loads(self.run_cli.call_args.kwargs['input'].split('\n', 1)[1])
+        expected = ['123456', 'Z', 'R', 'A', 'B', 'C']
+        self.assertEqual([r['symbol'] for r in payload['peers']], expected)
+        self.assertEqual(thesis.read_saved(self.folder/'MU.json', 'MU')['peers_used'], [])
+
+    def test_reflected_peers(self):
+        catalog = [dict(symbol='SKHY', name='회사(ADR)', market='NASDAQ'),
+                   dict(symbol='000660', name='회사', market='KOSPI')]
+        with patch.object(thesis.stock_search, 'cached_catalog', return_value=catalog):
+            result = dict(sample(), related=[dict(symbol='000660')], statement='마이크론과 경쟁',
+                          pillars=['MRVL은 협력사'], risks=['AVGO 위험'], exits=['META 수요'], changes=['TSLA 증가'])
+            candidates = [dict(symbol=s, name=n) for s, n in [
+                ('SKHY','회사(ADR)'), ('MU','마이크론'), ('MRVL','마벨'), ('AVGO','브로드컴'),
+                ('META','메타'), ('TSLA','테슬라'), ('VL','없는 회사')]]
+            self.assertEqual(thesis.reflected_peers(result, candidates), ['SKHY','MU','MRVL','AVGO','META','TSLA'])
+
     def test_save_stale_and_corrupt(self):
         self.mock_result(structured_output=sample())
         thesis.generate('MU')
@@ -115,7 +193,7 @@ class ThesisTests(unittest.TestCase):
                 patch.object(thesis.naver, 'industry_snapshot', return_value=(dict(stocks=rows), False)):
             thesis.generate(symbol, korean=True)
         prompt = json.loads(self.run_cli.call_args.kwargs['input'].split('\n', 1)[1])
-        growth = next(group for group in prompt['peers']['groups'] if group['label'] == '성장')
+        growth = next(group for group in prompt['sector_standing']['groups'] if group['label'] == '성장')
         metrics = {metric['key']: metric for metric in growth['metrics']}
         self.assertEqual(metrics['revenue_growth_1y']['rank'], 1)
         self.assertEqual(metrics['revenue_growth_1y']['total'], 5)

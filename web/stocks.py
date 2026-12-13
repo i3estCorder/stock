@@ -636,11 +636,17 @@ def value_api(symbol: str):
     return JSONResponse(fairvalue.estimate(screener.read(), symbol), headers=NO_STORE)
 
 
-def thesis_symbol(symbol):
+def thesis_stock(symbol, catalog=None):
     try:
-        return find(symbol)['symbol']
+        stock = find(symbol)
     except HTTPException as exc:
         raise HTTPException(exc.status_code, exc.detail, headers=NO_STORE) from None
+
+    if not stock.get('name', '').endswith('(ADR)'):
+        return stock
+    catalog = cached_catalog() if catalog is None else catalog
+    local = thesis.company_aliases(catalog).get(stock['symbol'])
+    return next((item for item in catalog if item['symbol'] == local), stock)
 
 
 def stock_summary(symbol, korean=False):
@@ -658,7 +664,7 @@ def thesis_summary(symbol, korean=False):
 
 @router.get('/api/stocks/{symbol}/checkup')
 def checkup_api(symbol: str):
-    stock = find(symbol)
+    stock = thesis_stock(symbol)
     symbol = stock['symbol']
     korean = is_korean(stock)
     summary = thesis_summary(symbol, korean)
@@ -692,26 +698,27 @@ def thesis_basis(summary):
 
 @router.get('/api/stocks/{symbol}/thesis')
 def thesis_api(symbol: str):
-    stock = find(symbol)
+    catalog = cached_catalog()
+    stock = thesis_stock(symbol, catalog)
     symbol = stock['symbol']
     try:
         latest = thesis_basis(thesis_summary(symbol, is_korean(stock)))
     except (HTTPException, ValueError, KeyError, TypeError):
         latest = None
-    catalog = cached_catalog()
-    return JSONResponse(dict(thesis.status(symbol, latest), mentioned_by=thesis.mentions(symbol, catalog),
+    return JSONResponse(dict(thesis.status(symbol, latest), basis_symbol=symbol, basis_name=stock.get('name', symbol),
+                             mentioned_by=thesis.mentions(symbol, catalog),
                              watched=thesis.watched_symbols(watched(), thesis.company_aliases(catalog))), headers=NO_STORE)
 
 
 @router.get('/api/stocks/{symbol}/thesis/history')
 def thesis_history_api(symbol: str):
-    return JSONResponse(dict(history=thesis.history(thesis_symbol(symbol))), headers=NO_STORE)
+    return JSONResponse(dict(history=thesis.history(thesis_stock(symbol)['symbol'])), headers=NO_STORE)
 
 
 @router.post('/api/stocks/{symbol}/thesis')
 def write_thesis_api(symbol: str, request: Request):
     same_origin(request)
-    stock = find(symbol)
+    stock = thesis_stock(symbol)
     symbol = stock['symbol']
     korean = is_korean(stock)
     latest = thesis_basis(thesis_summary(symbol, korean))
@@ -720,7 +727,7 @@ def write_thesis_api(symbol: str, request: Request):
         message = ('이미 작성하고 있습니다.' if active == symbol else
                    f'다른 종목({active})을 작성하고 있습니다. 끝난 뒤 다시 눌러 주세요.')
         raise HTTPException(409, message, headers=NO_STORE)
-    return JSONResponse(thesis.status(symbol, latest), status_code=202, headers=NO_STORE)
+    return JSONResponse(dict(thesis.status(symbol, latest), basis_symbol=symbol, basis_name=stock.get('name', symbol)), status_code=202, headers=NO_STORE)
 
 
 @router.get('/api/stocks/{symbol}/fundamentals')

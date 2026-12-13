@@ -95,8 +95,12 @@ def read_saved(path, symbol):
         raise ValueError('저장된 종목 정보가 일치하지 않습니다.')
     for key in ('changes', 'triggers', 'related'):
         saved.setdefault(key, [])
+    used = saved.get('peers_used', [])
+    if not isinstance(used, list) or len(used) > 6 or any(
+            not isinstance(s, str) or not re.fullmatch(r'[A-Z0-9.-]{1,30}', s) for s in used):
+        raise ValueError('참고한 투자 논리의 종목 코드가 올바르지 않습니다.')
     return dict(clean({key: saved[key] for key in SCHEMA['properties']}, SCHEMA),
-                symbol=symbol, written=written, basis=basis, source='ai')
+                symbol=symbol, written=written, basis=basis, source='ai', peers_used=used)
 
 
 def atomic_write(path, value):
@@ -203,8 +207,23 @@ def watch_links(stocks):
     return list(pairs.values())
 
 
-def save(symbol, thesis):
+def reflected_peers(result, candidates):
+    aliases = company_aliases(stock_search.cached_catalog())
+    related = {aliases.get(r['symbol'], r['symbol']) for r in result['related']}
+    text = '\n'.join([result['statement'], *result['pillars'], *result['risks'], *result['exits'], *result['changes']])
+
+    def mentioned(value):
+        return bool(value and re.search(r'(?<![A-Za-z0-9])' + re.escape(value) + r'(?![A-Za-z0-9])',
+                                        text, flags=re.IGNORECASE | re.ASCII))
+
+    return [p['symbol'] for p in candidates if aliases.get(p['symbol'], p['symbol']) in related
+            or mentioned(p['symbol']) or mentioned(p['name'])]
+
+
+def save(symbol, thesis, candidates=None):
     thesis = dict(thesis, related=normalize_related(symbol, thesis.get('related', [])))
+    if candidates is not None:
+        thesis['peers_used'] = reflected_peers(thesis, candidates)
     path = FOLDER / (symbol + '.json')
     try:
         previous = read_saved(path, symbol)
@@ -231,9 +250,15 @@ def save(symbol, thesis):
 def catalysts(stocks, today=None):
     today = today or date.today()
     events = []
+    aliases = company_aliases(stock_search.cached_catalog())
+    seen = set()
     for stock in stocks:
         symbol = stock['symbol']
-        saved = status(symbol, None)['thesis']
+        basis = aliases.get(symbol, symbol)
+        if basis in seen:
+            continue
+        seen.add(basis)
+        saved = status(basis, None)['thesis']
         for item in saved['catalysts'] if saved else []:
             match = re.match(r'^(\d{4}-\d{2})(?:-(\d{2}))?(?![\d-])', item['when'])
             day = None
@@ -247,6 +272,51 @@ def catalysts(stocks, today=None):
             events.append((day or date.max, dict(item, symbol=symbol, name=stock['name'],
                 when=item['when'] if day else '날짜 미정', estimated='(추정)' in item['when'])))
     return [item for _, item in sorted(events, key=lambda row: row[0])]
+
+
+def peer_context(symbol):
+    from web.stocks import watched
+    catalog = stock_search.cached_catalog()
+    names = {s['symbol']: s['name'] for s in catalog}
+    aliases = company_aliases(catalog)
+    saved = {}
+    companies = {}
+    for path in sorted(FOLDER.glob('*.json')):
+        code = path.stem
+        if not re.fullmatch(r'[A-Z0-9.-]{1,30}', code):
+            continue
+        try:
+            saved[code] = read_saved(path, code)
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+        companies.setdefault(aliases.get(code, code), []).append(code)
+
+    own = aliases.get(symbol, symbol)
+    candidates = []
+    for code in dict.fromkeys([symbol, *companies.get(own, [])]):
+        candidates.extend((r['symbol'], 'related', r['relation']) for r in saved.get(code, {}).get('related', []))
+    for code, data in saved.items():
+        candidates.extend((code, 'mentioned_by', r['relation']) for r in data['related']
+                          if aliases.get(r['symbol'], r['symbol']) == own)
+    candidates.extend((code, 'watchlist', None) for code in watched())
+    seen = {own}
+    result = []
+    for code, via, relation in candidates:
+        company = aliases.get(code, code)
+        if company in seen or company not in companies:
+            continue
+        seen.add(company)
+        code = code if code in saved else companies[company][0]
+        data = saved[code]
+        result.append(dict(symbol=code, name=names.get(code, code)[:100], via=via, relation=relation,
+                           written=data['written'], conviction=data['conviction'], position=data['position'],
+                           statement=data['statement'][:300], risks=[v[:200] for v in data['risks']],
+                           exits=[v[:200] for v in data['exits']], related=[
+                               dict(name=r['name'][:100], symbol=r['symbol'][:30], relation=r['relation'])
+                               for r in data['related']]))
+        if len(result) == 6:
+            break
+    return result
 
 
 def generate(symbol, *, korean=False):
@@ -265,7 +335,7 @@ def generate(symbol, *, korean=False):
     if korean:
         value = dict(value or {}, **naver.valuation(summary))
     data = dict(symbol=symbol, today=today, price=price, financials=public, valuation=value,
-                peers=peers.standing(snapshot, symbol, peers.KOREA_GROUPS if korean else peers.GROUPS), checkup=report)
+                peers=peer_context(symbol), sector_standing=peers.standing(snapshot, symbol, peers.KOREA_GROUPS if korean else peers.GROUPS), checkup=report)
     if korean:
         data.update(market='한국 주식', currency='KRW', financial_source=summary['source'])
     previous = status(symbol, None)['thesis']
@@ -274,6 +344,9 @@ def generate(symbol, *, korean=False):
     prompt = ('개인 투자자를 위한 반증 가능한 투자 논리를 한국어로 작성하세요. 앱 데이터를 우선 사용하세요. ' +
               ('웹 검색은 DART 공시, KIND, 증권사 리포트 요약, 국내 언론에서 확인하세요. ' if korean else '') +
               '웹 검색은 최근 실적 발표, 가이던스, 발표 예정일, 제품과 사업 이슈, 회사 관계 확인에만 사용하세요. '
+              'peers는 앱에 저장된 다른 종목의 이전 투자 논리입니다. 작성일이 오래됐을 수 있으니 앱 데이터와 웹 검색으로 '
+              '사실을 먼저 확인하세요. 같은 수요 사이클, 고객, 공급 경쟁 등 공통 위험이 있으면 risks나 근거에 반영하고 '
+              '실제로 관련 있는 peers 종목은 related에 넣으세요. peers의 문장을 그대로 옮기지 마세요. '
               'related에는 앱 데이터나 웹 검색으로 확인한 회사만 넣으세요. 한글 표기가 있으면 한글 이름을 쓰고 '
               '매출 비중이 큰 고객, 핵심 공급사, 직접 경쟁사 등 중요도 순으로 쓰세요. symbol은 확실할 때만 쓰고 '
               '모르면 비우세요. note에 근거와 확인된 수치나 출처를 한 문장으로 쓰고 이전 related의 변화는 changes에 쓰세요. '
@@ -307,7 +380,7 @@ def generate(symbol, *, korean=False):
     except (AttributeError, ValueError):
         raise ValueError('Claude가 결과를 돌려주지 않았습니다.') from None
     thesis = dict(clean(response['structured_output'], SCHEMA), symbol=symbol, written=today, basis=report['basis'], source='ai')
-    save(symbol, thesis)
+    save(symbol, thesis, data['peers'])
 
 
 def worker(symbol, korean=False):
