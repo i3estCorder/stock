@@ -1,0 +1,170 @@
+(() => {
+  const positions = {long: '매수 관점', short: '매도 관점', avoid: '관망'};
+  const convictions = {high: '확신도 높음', medium: '확신도 보통', low: '확신도 낮음'};
+  const labels = {good: '양호', watch: '주의', bad: '경고', none: '자료 없음'};
+
+  function view(data) {
+    const {state, error, thesis, latest, stale} = data;
+    const running = state === 'running';
+    return {
+      running, error,
+      button: running ? '작성하는 중' : thesis || error ? '다시 쓰기' : 'AI로 투자 논리 쓰기',
+      message: running ? 'Claude가 작성하고 있습니다. 1~3분 걸리며 이 화면을 떠나도 계속됩니다.' :
+        !thesis && !error ? '아직 작성한 투자 논리가 없습니다. 버튼을 누르면 1~3분 안에 작성합니다.' : '',
+      stale: stale ? `새 분기 실적(${latest})이 반영되지 않았습니다. 다시 쓰면 반영됩니다.` : '',
+      meta: thesis ? [positions[thesis.position], convictions[thesis.conviction], `${thesis.written} 작성`,
+        thesis.basis && `${thesis.basis} 분기 기준`].filter(Boolean).join(', ') : ''
+    };
+  }
+
+  if (typeof module !== 'undefined') module.exports = {view, positions, convictions};
+  if (typeof document === 'undefined') return;
+  const section = document.getElementById('thesis-section');
+  if (!section) return;
+  const symbol = document.getElementById('stock-page').dataset.symbol;
+  const base = '/api/stocks/' + encodeURIComponent(symbol);
+  const button = document.getElementById('thesis-write');
+  const result = document.getElementById('thesis-result');
+  const checks = document.getElementById('thesis-checks');
+  let timer, pending = false, data = {}, history = [], historyDetails, financialError;
+
+  function node(tag, parent, text, name) {
+    const item = document.createElement(tag);
+    if (text != null) item.textContent = text;
+    if (name) item.className = name;
+    parent.append(item);
+    return item;
+  }
+
+  function render() {
+    const model = view(data);
+    button.disabled = model.running || pending || Boolean(financialError);
+    button.textContent = model.button;
+    const wasOpen = historyDetails?.open;
+    result.replaceChildren();
+    if (model.error) node('p', result, model.error, 'error').setAttribute('role', 'alert');
+    if (model.message) node('p', result, model.message).setAttribute('role', 'status');
+    const thesis = data.thesis;
+    if (!thesis) return;
+    const previous = history[0];
+    let meta = model.meta;
+    if (previous) {
+      if (previous.conviction === thesis.conviction) meta += ', 확신도 유지';
+      else meta += `, ${convictions[previous.conviction]}에서 ${convictions[thesis.conviction].slice(4)}으로 (${previous.written} 대비)`;
+    }
+    node('p', result, meta, 'thesis-meta');
+    if (model.stale) node('p', result, model.stale, 'thesis-stale');
+    node('p', result, thesis.statement, 'thesis-statement');
+    function list(parent, title, values, style) {
+      const group = node('div', parent, null, style);
+      node('h4', group, title);
+      const ul = node('ul', group);
+      values.forEach(value => node('li', ul, value));
+    }
+    if (thesis.changes?.length) list(result, '지난번과 달라진 점', thesis.changes);
+    const columns = node('div', result, null, 'thesis-columns');
+    list(columns, '근거', thesis.pillars);
+    list(columns, '리스크', thesis.risks);
+    list(result, '이럴 때 다시 본다', thesis.exits, 'thesis-exits');
+    if (thesis.catalysts.length) {
+      node('h4', result, '일정');
+      const table = node('table', node('div', result, null, 'table-scroll'), null, 'matches-table');
+      const header = node('tr', node('thead', table));
+      ['시기', '이벤트', '메모'].forEach(title => node('th', header, title).scope = 'col');
+      const body = node('tbody', table);
+      thesis.catalysts.forEach(item => {
+        const row = node('tr', body);
+        [item.when, item.event, item.note].forEach(value => node('td', row, value));
+      });
+    }
+    node('p', result, 'Claude가 앱 데이터와 웹 검색으로 작성했습니다. 작성일 이후 정보는 반영되지 않습니다.', 'thesis-meta');
+    if (history.length) {
+      historyDetails = node('details', result, null, 'thesis-history');
+      historyDetails.open = Boolean(wasOpen);
+      node('summary', historyDetails, `이전 논리 ${history.length}개`);
+      history.forEach(item => {
+        const entry = node('article', historyDetails);
+        node('p', entry, [item.written, positions[item.position], convictions[item.conviction]].join(', '), 'thesis-meta');
+        node('p', entry, item.statement);
+      });
+    }
+
+  }
+
+  async function request(path, method) {
+    const response = await fetch(base + path, {method});
+    const payload = await response.json();
+    if (!response.ok) throw Object.assign(new Error(payload.detail || '자료를 가져오지 못했습니다.'), {status: response.status});
+    return payload;
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (!document.hidden && !section.hidden && data.state === 'running') timer = setTimeout(refresh, 5000);
+  }
+
+  async function refresh(method = 'GET') {
+    if (pending || section.hidden) return;
+    pending = true;
+    button.disabled = true;
+    try {
+      const oldState = data.state;
+      data = await request('/thesis', method);
+      if (data.thesis && data.state !== 'running') {
+        try { history = (await request('/thesis/history', 'GET')).history; } catch {}
+        if (oldState === 'running') loadChecks();
+      }
+    } catch (error) {
+      data = {...data, state: error.status === 409 ? 'idle' : data.state, error: error.message};
+    } finally {
+      pending = false;
+      render();
+      schedule();
+    }
+  }
+
+  button.addEventListener('click', () => refresh('POST'));
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(timer);
+    if (!document.hidden && data.state === 'running') refresh();
+  });
+
+  function renderChecks(parent, items) {
+    items.forEach(item => {
+      const row = node('div', parent, null, 'thesis-check');
+      node('span', row, labels[item.status], 'thesis-badge ' + item.status);
+      node('strong', row, item.label);
+      const values = node('div', row, item.value ?? '-');
+      node('small', values, item.detail);
+    });
+  }
+
+  function loadChecks() {
+    return request('/checkup', 'GET').then(payload => {
+      const basis = document.getElementById('thesis-basis');
+      basis.textContent = payload.basis ? payload.basis + ' 분기 기준' : '';
+      checks.replaceChildren();
+      renderChecks(checks, payload.items);
+      if (payload.triggers?.length) {
+        node('h3', checks, '투자 논리 조건');
+        renderChecks(node('div', checks, null, 'thesis-triggers'), payload.triggers);
+      }
+    }).catch(error => {
+      if (error.status === 404 && document.getElementById('stock-page').dataset.korean === 'true') {
+        financialError = error.message;
+        button.disabled = true;
+        checks.replaceChildren();
+        node('p', checks, error.message, 'error').setAttribute('role', 'alert');
+      } else if (error.status === 404) {
+        section.hidden = true;
+        clearTimeout(timer);
+      } else {
+        checks.replaceChildren();
+        node('p', checks, error.message, 'error').setAttribute('role', 'alert');
+      }
+    });
+  }
+
+  loadChecks();
+  refresh();
+})();

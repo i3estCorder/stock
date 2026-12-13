@@ -161,7 +161,7 @@
     const text = query.value.trim();
     if (!text) return;
     try {
-      const response = await fetch('/api/stocks/search?q=' + encodeURIComponent(text), { cache: 'no-store' });
+      const response = await fetch('/api/stocks/search?q=' + encodeURIComponent(text) + '&us_only=true', { cache: 'no-store' });
       const data = await response.json();
       if (text !== query.value.trim()) return;
       if (!response.ok) throw new Error(data.error);

@@ -1,0 +1,11 @@
+const assert = require('node:assert/strict');
+const {won, eps} = require('../web/static/quarters.js');
+const {cash, countdownText} = require('../web/static/stock_chart.js');
+assert.equal(cash(179500, 179500, true), '179,500원');
+assert.equal(cash(179.5), '$179.50');
+assert.equal(won(2300000000000), '2.3조원');
+assert.equal(won(123400000000), '1,234억원');
+assert.equal(eps(-1234, 'KRW'), '-1,234원');
+const close = Date.parse('2026-12-11T06:30:00Z') / 1000;
+assert.equal(countdownText(close + 32400, '5', close - 30, true), '00:30');
+assert.equal(countdownText(close + 32400 + 60, '5', close, true), '');

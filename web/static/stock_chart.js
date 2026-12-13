@@ -62,20 +62,27 @@
     return Number(man) >= 10000 ? (value/100000000).toFixed(1)+'억' : man+'만';
   }
   // Time left in the newest minute candle; empty when it has already closed.
-  function countdownText(time, interval, now) {
+  function countdownText(time, interval, now, korean = false) {
+    if (korean) {
+      const local = new Date((now + 32400) * 1000);
+      const minutes = local.getUTCHours() * 60 + local.getUTCMinutes();
+      if ([0, 6].includes(local.getUTCDay()) || minutes < 540 || minutes >= 930) return '';
+    }
     const left = Math.ceil(time-32400-now);
     if (!(left > 0 && left <= Number(interval)*60)) return '';
     return String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
   }
   const precision = close => close < 1 ? 4 : 2;
-  const cash = (value, close=value) => '$'+value.toFixed(precision(close));
+  const cash = (value, close=value, korean=false) => korean ? Math.round(value).toLocaleString('ko-KR')+'원' : '$'+value.toFixed(precision(close));
   const signed = v => (v > 0 ? '+' : '') + v.toFixed(1)+'%';
-  const extremeText = (v, close, time, interval) => cash(v,close)+' ('+signed((close/v-1)*100)+', '+dateLabel(time,interval)+')';
+  const extremeText = (v, close, time, interval, korean=false) => cash(v,close,korean)+' ('+signed((close/v-1)*100)+', '+dateLabel(time,interval)+')';
   if (typeof module !== 'undefined') { module.exports = {histogramColor, extremeText, volumeLabel, dateLabel, cash, settings, futureTimes, countdownText}; return; }
   window.openStockChart = symbol => {
     const L = LightweightCharts, $ = id => document.getElementById(id);
     const host = $('market-plot'), labels = $('plot-labels'), status = $('chart-message');
     const I = window.ChartIndicators;
+    const korean = $('stock-page')?.dataset?.korean === 'true';
+    const formatCash = (value, close) => cash(value, close, korean);
     let prefs = settings(null), bands = {}, future = [], drawn = [], panel, markers, anchor = null, picking = false;
     try { prefs = settings(JSON.parse(localStorage.getItem('stock-chart-51'))); } catch {}
     try { const saved = Number(localStorage.getItem('stock-anchor-'+symbol)); if (saved) anchor = saved; } catch {}
@@ -88,83 +95,122 @@
     let points = [], series = {}, price, chart, more = false, busy = false, generation = 0, timer, delay = 0;
     let painting = false, keyboard = -1, rangeNeeded = true, overlayFrame;
     const node = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
+    const printMedia = window.matchMedia?.('print');
+    let printTimer, snapshotVersion = 0, printSnapshot, capturing = false;
     function overlay() {
+      if (printMedia?.matches) return;
       cancelAnimationFrame(overlayFrame);
-      overlayFrame = requestAnimationFrame(() => {
-        labels.replaceChildren();
-        if (!points.length || !chart) return;
-        const panes = chart.panes(), width = chart.timeScale().width();
-        const caption = (text, top, parts = []) => {
-          const title = node('span', text, 'pane-caption');
-          for (const [name, color] of parts) { const part = node('b', ' '+name); part.style.color = color; title.append(part); }
-          title.style.top = top+'px'; labels.append(title);
-        };
-        const range = chart.timeScale().getVisibleLogicalRange();
-        const first = range ? Math.max(0,Math.ceil(range.from)) : 0;
-        const bars = range ? points.slice(first,Math.min(points.length,Math.floor(range.to)+1)) : [];
-        const main = panes[0].getHeight();
-        if (prefs.profile) {
-          const bands = I.profile(bars, prefs.params.profile.rows), most = Math.max(...bands.map(b => b.volume), 1);
-          const all = bands.reduce((sum, b) => sum+b.volume, 0);
-          for (const band of bands) {
-            const top = price.priceToCoordinate(band.high), bottom = price.priceToCoordinate(band.low);
-            if (top === null || bottom === null || bottom > main) continue;
-            const bar = node('span', band.volume/all >= .005 ? (band.volume/all*100).toFixed(1)+'%' : '', 'profile-bar');
-            bar.style.top = top+'px'; bar.style.height = Math.max(1, bottom-top-1)+'px'; bar.style.width = band.volume/most*width*.3+'px';
-            labels.append(bar);
-          }
+      overlayFrame = requestAnimationFrame(drawOverlay);
+      if (capturing) return;
+      clearTimeout(printTimer);
+      printTimer = setTimeout(() => cachePrintChart(++snapshotVersion).catch(error => {
+        console.warn('인쇄용 차트 이미지를 만들지 못했습니다.', error);
+      }), 300);
+    }
+
+    async function cachePrintChart(version) {
+      if (printMedia?.matches || !points.length || !host.clientWidth || !host.clientHeight) return;
+      const width = host.clientWidth, height = host.clientHeight;
+      const image = document.createElement('img');
+      image.className = 'print-chart';
+      image.alt = '가격 차트';
+      image.width = width;
+      image.height = height;
+      capturing = true;
+      try {
+        image.src = chart.takeScreenshot().toDataURL('image/png');
+      } finally {
+        capturing = false;
+      }
+      const snapshot = document.createElement('div');
+      snapshot.className = 'print-plot';
+      snapshot.style.width = width + 'px';
+      // A4 printable width minus the chart's side padding.
+      snapshot.style.setProperty('--print-chart-scale', Math.min(1, (186 * 96 / 25.4 - 20) / width));
+      const captions = labels.cloneNode(true);
+      captions.removeAttribute('id');
+      captions.classList.add('print-labels');
+      snapshot.append(image, captions);
+      await image.decode();
+      if (version !== snapshotVersion || printMedia?.matches) return;
+      if (printSnapshot) printSnapshot.replaceWith(snapshot);
+      else host.after(snapshot);
+      printSnapshot = snapshot;
+    }
+    function drawOverlay() {
+      labels.replaceChildren();
+      if (!points.length || !chart) return;
+      const panes = chart.panes(), width = chart.timeScale().width();
+      const caption = (text, top, parts = []) => {
+        const title = node('span', text, 'pane-caption');
+        for (const [name, color] of parts) { const part = node('b', ' '+name); part.style.color = color; title.append(part); }
+        title.style.top = top+'px'; labels.append(title);
+      };
+      const range = chart.timeScale().getVisibleLogicalRange();
+      const first = range ? Math.max(0,Math.ceil(range.from)) : 0;
+      const bars = range ? points.slice(first,Math.min(points.length,Math.floor(range.to)+1)) : [];
+      const main = panes[0].getHeight();
+      if (prefs.profile) {
+        const bands = I.profile(bars, prefs.params.profile.rows), most = Math.max(...bands.map(b => b.volume), 1);
+        const all = bands.reduce((sum, b) => sum+b.volume, 0);
+        for (const band of bands) {
+          const top = price.priceToCoordinate(band.high), bottom = price.priceToCoordinate(band.low);
+          if (top === null || bottom === null || bottom > main) continue;
+          const bar = node('span', band.volume/all >= .005 ? (band.volume/all*100).toFixed(1)+'%' : '', 'profile-bar');
+          bar.style.top = top+'px'; bar.style.height = Math.max(1, bottom-top-1)+'px'; bar.style.width = band.volume/most*width*.3+'px';
+          labels.append(bar);
         }
-        if (prefs.dayLines && minute() && range) {
-          // A candle is stamped with its end, so the one ending at midnight belongs to the day before.
-          const day = point => new Date((point.time-1)*1000).getUTCDate();
-          const height = panes.reduce((sum, pane) => sum+pane.getHeight()+1, 0);
-          for (let i = Math.max(1, first); i < first+bars.length; i++) {
-            if (day(points[i]) === day(points[i-1])) continue;
-            const divider = node('i', '', 'day-line');
-            divider.style.left = (chart.timeScale().logicalToCoordinate(i-1)+chart.timeScale().logicalToCoordinate(i))/2+'px'; divider.style.height = height+'px';
-            labels.append(divider);
-          }
+      }
+      if (prefs.dayLines && minute() && range) {
+        // A candle is stamped with its end, so the one ending at midnight belongs to the day before.
+        const day = point => new Date((point.time-1)*1000).getUTCDate();
+        const height = panes.reduce((sum, pane) => sum+pane.getHeight()+1, 0);
+        for (let i = Math.max(1, first); i < first+bars.length; i++) {
+          if (day(points[i]) === day(points[i-1])) continue;
+          const divider = node('i', '', 'day-line');
+          divider.style.left = (chart.timeScale().logicalToCoordinate(i-1)+chart.timeScale().logicalToCoordinate(i))/2+'px'; divider.style.height = height+'px';
+          labels.append(divider);
         }
-        let row = 4;
-        for (const {item, result} of drawn.filter(entry => entry.item.place === 'top')) {
-          const values = Object.values(prefs.params[item.key]);
-          const parts = item.lines ? prefs[item.lines].filter(line => line.on).sort((a, b) => b.period-a.period).map(line => [line.period, line.color])
-            : result.series.filter(s => s.legend).map(s => [s.legend, s.color]);
-          let note = values.length && !parts.length ? ' ('+values.join(', ')+')' : '';
-          if (item.key === 'vwap' && !minute()) note = ' (분봉에서 표시)';
-          if (item.key === 'avwap') note = picking ? ' (시작할 봉을 눌러 주세요)' : anchor == null ? ' (지표 설정에서 시작 지점 선택)' : result.series.length ? '' : ' (시작 지점까지 과거 데이터 필요)';
-          caption(item.label+note, row, parts); row += 18;
-        }
-        let top = main+1;
-        drawn.filter(entry => entry.item.place === 'bottom').forEach(({item, result}, i) => {
-          const values = Object.values(prefs.params[item.key]);
-          caption(item.label+(values.length ? ' ('+values.join(', ')+')' : ''), top+4, result.series.filter(s => s.legend).map(s => [s.legend, s.color]));
-          top += panes[i+1].getHeight()+1;
-        });
-        if (prefs.countdown && minute()) {
-          const text = countdownText(points.at(-1).time, prefs.interval, Date.now()/1000), y = price.priceToCoordinate(points.at(-1).close);
-          if (text && y !== null) {
-            const timer = node('span', text, 'countdown');
-            timer.style.left = width+'px'; timer.style.top = (y+11)+'px'; labels.append(timer);
-          }
-        }
-        if (!prefs.extremes || !bars.length) return;
-        for (const key of ['high','low']) {
-          const high = key==='high';
-          const bar=bars.reduce((a,b)=>(high?b[key]>a[key]:b[key]<a[key])?b:a);
-          const tag=node('span',extremeText(bar[key],points.at(-1).close,bar.time,prefs.interval),'extreme '+key);
-          labels.append(tag);
-          const x=chart.timeScale().timeToCoordinate(bar.time), y=price.priceToCoordinate(bar[key]);
-          const left=Math.max(0,Math.min(width-tag.offsetWidth,x-tag.offsetWidth/2));
-          tag.style.left=left+'px'; tag.style.setProperty('--tip',Math.max(2,x-left)+'px');
-          tag.style.top=Math.max(row,Math.min(main-24,y+(high?-26:8)))+'px';
-        }
+      }
+      let row = 4;
+      for (const {item, result} of drawn.filter(entry => entry.item.place === 'top')) {
+        const values = Object.values(prefs.params[item.key]);
+        const parts = item.lines ? prefs[item.lines].filter(line => line.on).sort((a, b) => b.period-a.period).map(line => [line.period, line.color])
+          : result.series.filter(s => s.legend).map(s => [s.legend, s.color]);
+        let note = values.length && !parts.length ? ' ('+values.join(', ')+')' : '';
+        if (item.key === 'vwap' && !minute()) note = ' (분봉에서 표시)';
+        if (item.key === 'avwap') note = picking ? ' (시작할 봉을 눌러 주세요)' : anchor == null ? ' (지표 설정에서 시작 지점 선택)' : result.series.length ? '' : ' (시작 지점까지 과거 데이터 필요)';
+        caption(item.label+note, row, parts); row += 18;
+      }
+      let top = main+1;
+      drawn.filter(entry => entry.item.place === 'bottom').forEach(({item, result}, i) => {
+        const values = Object.values(prefs.params[item.key]);
+        caption(item.label+(values.length ? ' ('+values.join(', ')+')' : ''), top+4, result.series.filter(s => s.legend).map(s => [s.legend, s.color]));
+        top += panes[i+1].getHeight()+1;
       });
+      if (prefs.countdown && minute()) {
+        const text = countdownText(points.at(-1).time, prefs.interval, Date.now()/1000, korean), y = price.priceToCoordinate(points.at(-1).close);
+        if (text && y !== null) {
+          const timer = node('span', text, 'countdown');
+          timer.style.left = width+'px'; timer.style.top = (y+11)+'px'; labels.append(timer);
+        }
+      }
+      if (!prefs.extremes || !bars.length) return;
+      for (const key of ['high','low']) {
+        const high = key==='high';
+        const bar=bars.reduce((a,b)=>(high?b[key]>a[key]:b[key]<a[key])?b:a);
+        const tag=node('span',extremeText(bar[key],points.at(-1).close,bar.time,prefs.interval,korean),'extreme '+key);
+        labels.append(tag);
+        const x=chart.timeScale().timeToCoordinate(bar.time), y=price.priceToCoordinate(bar[key]);
+        const left=Math.max(0,Math.min(width-tag.offsetWidth,x-tag.offsetWidth/2));
+        tag.style.left=left+'px'; tag.style.setProperty('--tip',Math.max(2,x-left)+'px');
+        tag.style.top=Math.max(row,Math.min(main-24,y+(high?-26:8)))+'px';
+      }
     }
     function header(i) {
       const p=points[i]; if (!p) return;
       const prev=points[i-1], change=prev?signed((p.close/prev.close-1)*100):'-';
-      $('bar-readout').textContent=dateLabel(p.time,prefs.interval)+'  시가 '+cash(p.open,points.at(-1).close)+'  고가 '+cash(p.high,points.at(-1).close)+'  저가 '+cash(p.low,points.at(-1).close)+'  종가 '+cash(p.close,points.at(-1).close)+'  등락 '+change+'  거래량 '+p.volume.toLocaleString('ko-KR');
+      $('bar-readout').textContent=dateLabel(p.time,prefs.interval)+'  시가 '+formatCash(p.open,points.at(-1).close)+'  고가 '+formatCash(p.high,points.at(-1).close)+'  저가 '+formatCash(p.low,points.at(-1).close)+'  종가 '+formatCash(p.close,points.at(-1).close)+'  등락 '+change+'  거래량 '+p.volume.toLocaleString('ko-KR');
     }
     // Fills the area between two series that share the chart's bar positions.
     function fill(first, second, above, below = above) {
@@ -191,7 +237,7 @@
       price.attachPrimitive({paneViews:() => [view]});
     }
     function calculate() {
-      const ctx = {prefs, more, minute:minute(), anchor, up:rise(), down:fall(), histogramColor};
+      const ctx = {prefs, more, korean, minute:minute(), anchor, up:rise(), down:fall(), histogramColor};
       return [...active('top'), ...active('bottom')].map(item => ({item, result:item.draw(points, prefs.params[item.key], ctx)}));
     }
     // The price pane keeps its size; every lower indicator makes the chart taller.
@@ -213,7 +259,7 @@
         :chart.addSeries(L.CandlestickSeries,{upColor:rise(),downColor:fall(),borderVisible:false,wickUpColor:rise(),wickDownColor:fall()},0);
       markers = prefs.fractal && L.createSeriesMarkers ? L.createSeriesMarkers(price, []) : null;
       // Series are created from the indicator's shape; draw() fills in the values.
-      const ctx = {prefs, more:false, minute:minute(), anchor, up:rise(), down:fall(), histogramColor};
+      const ctx = {prefs, more:false, korean, minute:minute(), anchor, up:rise(), down:fall(), histogramColor};
       let pane = 0;
       for (const item of [...active('top'), ...active('bottom')]) {
         const index = item.place === 'top' ? 0 : ++pane;
@@ -249,8 +295,9 @@
       painting=true;
       try {
         const last=points.at(-1), color=last.close>=last.open?rise():fall();
-        const digits=precision(last.close);
-        const priceFormat={type:'price',precision:digits,minMove:10**-digits};
+        const digits=korean ? 0 : precision(last.close);
+        const priceFormat=korean ? {type:'custom',minMove:1,formatter:formatCash} :
+          {type:'price',precision:digits,minMove:10**-digits};
         for (const s of Object.values(series)) if (s.getPane().paneIndex() === 0) s.applyOptions({priceFormat});
         price.applyOptions({priceFormat,priceLineVisible:true,lastValueVisible:true,priceLineColor:color,priceLineStyle:L.LineStyle.Dotted,...(prefs.type==='line'?{color}:{})});
         if(prefs.type!=='line') price.setData(points); else price.setData(points.map(p=>({time:p.time,value:p.close})));
@@ -316,14 +363,27 @@
           if(keyboard>=0)keyboard+=Math.max(0,offset);
         }
         points=data.points;more=data.more;draw(range);delay=0;
-        $('stock-price').textContent=cash(points.at(-1).close);
-        $('stock-price-time').textContent=minute()?dateLabel(Date.parse(data.last_stamp)/1000+32400)+' 분봉 종료 시각 (한국 시간)':data.last_stamp.slice(0,10)+' 거래일 일봉 기준';
+        $('stock-price').textContent=formatCash(points.at(-1).close);
+        $('stock-price-time').textContent=minute()?dateLabel(Date.parse(data.last_stamp)/1000+32400)+' 분봉 종료 시각 (한국 시간)':(data.session || data.last_stamp.slice(0,10))+' 거래일 일봉 기준';
+        if(korean) {
+          try {
+            const quoteResponse = await fetch('/api/quotes?symbols=' + encodeURIComponent(symbol));
+            const quote = (await quoteResponse.json()).quotes?.[symbol];
+            if(gen!==generation)return;
+            if (quoteResponse.ok && quote?.currency === 'KRW' && Number.isFinite(quote.price)) {
+              $('stock-price').textContent = formatCash(quote.price);
+              $('stock-price-time').textContent = dateLabel(Date.parse(quote.time)/1000+32400) + ' 시세 (한국 시간)';
+            }
+          } catch {
+            if(gen!==generation)return;
+          }
+        }
         let daily=prefs.adjusted?data.daily_range:null;
         if(!daily && rangeNeeded){
           daily=(await (await fetch('/api/stocks/'+encodeURIComponent(symbol)+'/candles?interval=1d&extend=0',{cache:'no-store'})).json()).daily_range;
           if(gen!==generation)return;
         }
-        if(daily){$('fact-range').textContent=daily.map(value=>cash(value,points.at(-1).close)).join(' ~ ');rangeNeeded=false;}
+        if(daily){$('fact-range').textContent=daily.map(value=>formatCash(value,points.at(-1).close)).join(' ~ ');rangeNeeded=false;}
         status.textContent='';
         if(more && (points.length<wanted()||interval==='1y'||chart.timeScale().getVisibleLogicalRange()?.from<15)){next=200;extendNext=true;}
       }catch{

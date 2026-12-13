@@ -23,11 +23,12 @@ document.getElementById = id => document.querySelector(id);
 document.querySelectorAll = key => key === '[data-sort]' ? [head, changeHead, targetHead] : rows;
 const stocks = rows.map((row, i) => {
   row.dataset.symbol = 'ABC'[i];
-  return { symbol: row.dataset.symbol, price: 110 + i, change: .1 + i, previous_close: 100, target: 120,
+  return { symbol: row.dataset.symbol, currency: i === 1 ? 'KRW' : 'USD', price: 110 + i, change: .1 + i, previous_close: 100, target: 120,
     high52_gap: -.15, per: [null, 12, 20][i], memo: '', spark: i ? [12,10] : [10,11,12] };
 });
-let tick, url, saved, removed, calls = 0;
-const context = { document, URLSearchParams, location: { search: '', pathname: '/stocks' },
+let tick, url, saved, removed, calls = 0, calendarCalls = 0;
+const window = new Node();
+const context = { document, window, URLSearchParams, location: { search: '', pathname: '/stocks' },
   history: { replaceState(a,b,value) { url = value; } },
   setInterval(fn, delay) { assert.equal(delay,15000); tick = fn; return 1; },
   clearInterval() { tick = null; },
@@ -35,6 +36,12 @@ const context = { document, URLSearchParams, location: { search: '', pathname: '
     let data = { stocks, session:'2026-12-11' };
     if (options.method === 'DELETE') removed = path;
     if (path.endsWith('/note')) saved = data = JSON.parse(options.body);
+    if (path === '/api/watchlist/catalysts') {
+      calendarCalls++;
+      data = {catalysts: calendarCalls === 1 ? [] : [
+        {symbol:'005930', name:'삼성전자', when:'2027-01', event:'실적 발표', note:'확인'}
+      ]};
+    }
     if (path.startsWith('/api/quotes')) { calls++; data = { quotes: { A:{price:90} } }; }
     return {ok:true, json:async () => data};
   }
@@ -48,6 +55,8 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   assert.match(cell('change').className,/positive/);
   assert.match(cell('high52_gap').className,/negative/);
   assert.equal(cell('per').textContent,'-');
+  assert.match(rows[1].querySelector('[data-cell=per]').title, /네이버 증권의 최근 4개 분기/);
+  assert.match(rows[1].querySelector('[data-cell=growth]').title, /연간 실적 기반 성장성 점수/);
   assert.equal(cell('memo').textContent, '');
   assert.equal(cell('memo').hidden, true);
   const line = i => rows[i].querySelector('[data-spark]').children[0].children[0].attrs;
@@ -80,4 +89,15 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   const remove = edit().children[4];
   assert.equal(remove.textContent, '관심종목에서 제거');
   await remove.fire('click'); assert.equal(removed, '/api/watchlist/A'); assert.ok(rows[0].removed);
+  await settle();
+  const calendar = document.getElementById('catalyst-calendar');
+  assert.equal(calendarCalls, 1);
+  assert.match(calendar.children[0].textContent, /관심종목의 일정/);
+  window.fire('storage', {key:'watchlist-changed'});
+  await settle();
+  assert.equal(calendarCalls, 2);
+  const table = calendar.children[0].children[0];
+  const row = table.children[1].children[0];
+  assert.equal(row.children[1].children[0].href, '/stocks/005930');
+  assert.equal(row.children[2].textContent, '실적 발표');
 })().catch(error => { console.error(error); process.exitCode = 1; });

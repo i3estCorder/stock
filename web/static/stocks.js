@@ -16,7 +16,7 @@
         options.replaceChildren(...data.stocks.map(stock => {
           const item = document.createElement('li'), link = document.createElement('a'), name = document.createElement('strong'), code = document.createElement('span');
           link.href = '/stocks/' + encodeURIComponent(stock.symbol);
-          name.textContent = stock.name; code.textContent = stock.symbol;
+          name.textContent = stock.name; code.textContent = [stock.symbol, stock.market_label || stock.market].filter(Boolean).join(' ');
           link.append(name, code); item.append(link); return item;
         }));
         options.hidden = !data.stocks.length;
@@ -46,7 +46,8 @@
   if (sort === 'target') sort = 'target_gap';
   if (!heads.some(head => head.dataset.sort === sort)) sort = '';
   let interval, editor, session, refreshed, quoteError, loading = false;
-  const money = value => value == null ? '-' : '$' + value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  const money = (value, currency) => value == null ? '-' : currency === 'KRW' ?
+    Math.round(value).toLocaleString('ko-KR') + '원' : '$' + value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
   const cell = (row, key) => row.querySelector('[data-cell=' + key + ']');
   function percent(node, value) {
     node.textContent = value == null ? '-' : (value > 0 ? '+' : '') + (value * 100).toFixed(1) + '%';
@@ -66,12 +67,59 @@
     line.setAttribute('points', values.map((v, i) => [1 + i * 94 / (values.length - 1), span ? 26 - 24 * (v - low) / span : 14].join(',')).join(' '));
     svg.append(line); node.append(svg);
   }
+  const calendar = document.getElementById('catalyst-calendar');
+  let calendarRevision = 0;
+  async function refreshCalendar() {
+    if (!calendar) return;
+    const revision = ++calendarRevision;
+    const status = document.getElementById('catalyst-status');
+    try {
+      const {catalysts} = await request('/api/watchlist/catalysts');
+      if (revision !== calendarRevision) return;
+      status.textContent = '';
+      function add(parent, tag, text, className) {
+        const node = document.createElement(tag);
+        if (text !== undefined) node.textContent = text;
+        if (className) node.className = className;
+        parent.append(node);
+        return node;
+      }
+      calendar.replaceChildren();
+      if (!catalysts.length) {
+        add(calendar, 'p', '투자 논리를 쓴 관심종목의 일정이 여기에 모입니다.');
+        return;
+      }
+      const wrapper = add(calendar, 'div', undefined, 'table-scroll catalyst-scroll');
+      const table = add(wrapper, 'table', undefined, 'matches-table catalyst-table');
+      const header = add(add(table, 'thead'), 'tr');
+      for (const label of ['시기', '종목', '이벤트', '메모']) add(header, 'th', label).scope = 'col';
+      const body = add(table, 'tbody');
+      for (const item of catalysts) {
+        const row = add(body, 'tr');
+        add(row, 'td', item.when);
+        const stock = add(row, 'th', undefined, 'plain');
+        stock.scope = 'row';
+        add(stock, 'a', item.name).href = '/stocks/' + encodeURIComponent(item.symbol);
+        add(row, 'td', item.event);
+        add(row, 'td', item.note);
+      }
+    } catch {
+      if (revision === calendarRevision) status.textContent = '다가오는 일정을 갱신하지 못했습니다.';
+    }
+  }
+  window.addEventListener('storage', event => {
+    if (event.key === 'watchlist-changed') refreshCalendar();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) refreshCalendar();
+  });
+
   function prices(row) {
     const stock = row.stock;
-    cell(row, 'price').textContent = money(stock.price);
+    cell(row, 'price').textContent = money(stock.price, stock.currency);
     percent(cell(row, 'change'), stock.change);
     const target = cell(row, 'target');
-    target.textContent = money(stock.target);
+    target.textContent = money(stock.target, stock.currency);
     stock.target_gap = stock.target && stock.price != null ? stock.price / stock.target - 1 : null;
     if (stock.target) {
       const gap = document.createElement('span');
@@ -85,7 +133,12 @@
     for (const key of ['rsi', 'per', 'growth']) {
       const node = cell(row, key);
       node.textContent = stock[key] == null ? '-' : stock[key].toFixed(key === 'growth' ? 0 : 1);
-      node.title = !stock.in_screener && key !== 'rsi' ? '스크리너 대상이 아니어서 재무 지표가 없습니다.' : stock.note || '';
+      if (stock.currency === 'KRW' && key !== 'rsi') {
+        const basis = key === 'per' ? '네이버 증권의 최근 4개 분기 순이익 기준 PER' : '네이버 증권 연간 실적 기반 성장성 점수';
+        node.title = stock[key] == null ? basis + ' 자료가 없습니다.' : basis + '입니다.';
+      } else {
+        node.title = !stock.in_screener && key !== 'rsi' ? '스크리너 대상이 아니어서 재무 지표가 없습니다.' : stock.note || '';
+      }
     }
     for (const key of ['return_1m', 'high52_gap']) percent(cell(row, key), stock[key]);
     const memo = cell(row, 'memo');
@@ -209,7 +262,13 @@
         document.getElementById('watchlist-empty').hidden = !!rows.length;
         document.getElementById('watchlist-table').hidden = !rows.length;
         const compare = document.getElementById('watch-compare');
-        compare.hidden = !rows.length; compare.href = '/compare?symbols=' + rows.slice(0, 5).map(item => item.dataset.symbol).join(',');
+        const eligible = rows.filter(item => item.dataset.korean !== 'true');
+        compare.hidden = !eligible.length;
+        compare.href = '/compare?symbols=' + eligible.slice(0, 5).map(item => item.dataset.symbol).join(',');
+        const notice = document.getElementById('watch-compare-notice');
+        if (notice) notice.hidden = eligible.length === rows.length;
+        refreshCalendar();
+        try { localStorage.setItem('watchlist-changed', String(Date.now())); } catch {}
         schedule(); report();
       } catch (error) { remove.disabled = false; message.textContent = error.message; }
     });

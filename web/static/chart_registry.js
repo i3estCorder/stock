@@ -69,7 +69,7 @@
     {key:'vwap', place:'top', label:'VWAP', hint:'거래량 가중 평균가격. 분봉에서 거래일마다 새로 계산', params:[],
       draw: (points, p, ctx) => {
         if (!ctx.minute) return {series:[]};
-        const keys = points.map(point => sessionKey(point.time));
+        const keys = points.map(point => ctx.korean ? new Date((point.time-1)*1000).toISOString().slice(0,10) : sessionKey(point.time));
         // The oldest loaded session may be incomplete.
         const values = I.vwap(points, ctx.more ? keys.map(key => key === keys[0] ? null : key) : keys);
         return {series:[line('vwap', values, '#ffd54f')]};

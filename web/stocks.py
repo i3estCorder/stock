@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl, urlencode
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 
 import fundamentals
 import screener
@@ -21,9 +22,12 @@ import tracking
 import market
 import peers
 import fairvalue
+import checkup
+import thesis
 import candles
+import naver
 from toss_api import last_session, NEW_YORK
-from stock_search import resolve, search
+from stock_search import is_korean, resolve, search
 
 ROOT = Path(__file__).resolve().parents[1]
 WATCHLIST = ROOT/'data'/'watchlist.json'
@@ -57,7 +61,7 @@ def find(symbol):
     except (OSError, ValueError, KeyError, TypeError):
         raise HTTPException(503, '종목 목록을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.') from None
     if stock is None:
-        raise HTTPException(404, '미국 시장의 활성 주식이나 ADR에서 찾지 못했습니다.')
+        raise HTTPException(404, '활성 주식이나 ADR에서 찾지 못했습니다.')
     return stock
 
 
@@ -156,8 +160,10 @@ def fetch_missing(symbol, session):
 
 
 def dashboard_metrics(symbols, session, deadline):
+    sessions = session if isinstance(session, dict) else dict.fromkeys(symbols, session)
     jobs, metrics = {}, {}
     for symbol in symbols:
+        session = sessions[symbol]
         with TECH_LOCK:
             metrics[symbol] = dashboard_cache(symbol, session)
             if metrics[symbol] is not None or TECH_FAILURES.get(symbol) == session or len(jobs) >= 5:
@@ -169,19 +175,19 @@ def dashboard_metrics(symbols, session, deadline):
     wait(jobs.values(), timeout=max(0, deadline-time.monotonic()))
     with TECH_LOCK:
         for symbol in jobs:
-            metrics[symbol] = dashboard_cache(symbol, session)
-        pending = {s for s in symbols if metrics[s] is None and TECH_FAILURES.get(s) != session}
+            metrics[symbol] = dashboard_cache(symbol, sessions[symbol])
+        pending = {s for s in symbols if metrics[s] is None and TECH_FAILURES.get(s) != sessions[s]}
         for key in list(TECH_JOBS):
             if TECH_JOBS[key].done():
                 del TECH_JOBS[key]
     return metrics, pending
 
 
-def previous_close(closes, stamp):
+def previous_close(closes, stamp, korean=False):
     if not stamp:
         return None
     try:
-        date = toss.timestamp(stamp).astimezone(NEW_YORK).date().isoformat()
+        date = toss.timestamp(stamp).astimezone(toss.KST if korean else NEW_YORK).date().isoformat()
     except (ValueError, AttributeError, TypeError):
         return None
     return next((price for end, price in reversed(closes) if end < date), None)
@@ -197,6 +203,18 @@ def dashboard_names(symbols):
     return names
 
 
+def domestic_financials(stock):
+    if not stock:
+        return {}
+    try:
+        summary = naver.summarize(naver.portal(stock['symbol'], annual_only=True))
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    value = naver.valuation(summary)
+    value['growth'] = next((item['score'] for item in summary['scores'] if item['name'] == 'growth'), None)
+    return value
+
+
 @router.get('/api/watchlist/dashboard')
 def dashboard():
     deadline = time.monotonic()+19
@@ -208,13 +226,17 @@ def dashboard():
         return JSONResponse(result, headers=NO_STORE)
     names_job = DASHBOARD_IO.submit(dashboard_names, symbols)
     quote_job = DASHBOARD_IO.submit(quotes, symbols)
-    metrics, pending = dashboard_metrics(symbols, last_session(), deadline)
     wait([names_job, quote_job], timeout=max(0, deadline-time.monotonic()))
     names = names_job.result() if names_job.done() else {}
     try:
         live = quote_job.result() if quote_job.done() else {}
     except (OSError, ValueError, KeyError, TypeError):
         live = {}
+    domestic = {symbol for symbol in symbols if is_korean(names.get(symbol, {})) or live.get(symbol, {}).get('currency') == 'KRW'}
+    us_session = last_session()
+    kr_session = toss.last_session(korean=True) if domestic else None
+    sessions = {symbol: kr_session if symbol in domestic else us_session for symbol in symbols}
+    metrics, pending = dashboard_metrics(symbols, sessions, deadline)
     if len(live) < len(symbols):
         result['quote_error'] = '현재가를 가져오지 못했습니다.'
     for symbol in symbols:
@@ -222,7 +244,7 @@ def dashboard():
         quote = live.get(symbol, {})
         price, stamp = screener.finite(quote.get('price')), quote.get('time')
         closes = screener.cached_closes(symbol) if metrics.get(symbol) else []
-        previous = previous_close(closes, stamp)
+        previous = previous_close(closes, stamp, symbol in domestic)
         saved = notes.get(symbol, {})
         target = saved.get('target')
         data = dict(members.get(symbol, {}))
@@ -231,6 +253,10 @@ def dashboard():
             if data.get(key) is None:
                 data[key] = technical.get(key)
         reason = data.get('financials_note')
+        if symbol in domestic:
+            korean_value = domestic_financials(stock)
+            data.update(per=korean_value.get('per'), market_cap=korean_value.get('market_cap'))
+            data['growth'] = korean_value.get('growth')
         if symbol in pending:
             reason = '일봉 수집 대기 중입니다.'
         elif not closes:
@@ -238,7 +264,7 @@ def dashboard():
         fields = {key: data.get(key) for key in ('per', 'rsi', 'high52_gap', 'return_1m', 'growth',
                                                   'market_cap', 'sector', 'technical_date')}
         result['stocks'].append(dict(symbol=symbol, name=stock.get('name', symbol), market=stock.get('market', ''),
-            price=price, quote_time=stamp, previous_close=previous, spark=[v for _, v in closes[-63:]],
+            price=price, currency='KRW' if symbol in domestic else quote.get('currency', 'USD'), quote_time=stamp, previous_close=previous, spark=[v for _, v in closes[-63:]],
             change=price/previous-1 if price is not None and previous else None,
             target=target, memo=saved.get('memo', ''), target_gap=price/target-1 if price is not None and target else None,
             in_screener=symbol in members, note=reason, pending=symbol in pending, **fields))
@@ -254,7 +280,12 @@ async def save_note(request: Request, symbol: str):
     except (ValueError, KeyError, TypeError):
         raise HTTPException(400, '목표가와 메모를 확인해 주세요.') from None
     if target is not None and (type(target) not in (int, float) or not 0 < target < 1e7):
-        raise HTTPException(400, '목표가는 0보다 크고 1천만 달러 미만이어야 합니다.')
+        try:
+            stock = await run_in_threadpool(resolve, symbol.upper())
+        except (OSError, ValueError, KeyError, TypeError):
+            stock = None
+        unit = '원' if is_korean(stock or {}) else '달러'
+        raise HTTPException(400, f'목표가는 0보다 크고 1천만 {unit} 미만이어야 합니다.')
     if not isinstance(memo, str) or len(memo.strip()) > 200 or any(unicodedata.category(c).startswith('C') for c in memo):
         raise HTTPException(400, '메모는 줄바꿈 없이 200자 이내로 입력해 주세요.')
     note = dict(target=target, memo=memo.strip())
@@ -332,11 +363,11 @@ def home():
 
 
 @router.get('/api/stocks/search')
-def search_api(q: str = ''):
+def search_api(q: str = '', us_only: bool = False):
     if len(q) > 100:
         return JSONResponse(dict(stocks=[]), status_code=400)
     try:
-        return JSONResponse(dict(stocks=search(q)), headers=NO_STORE)
+        return JSONResponse(dict(stocks=search(q, us_only=True) if us_only else search(q)), headers=NO_STORE)
     except (OSError, ValueError, KeyError, TypeError):
         return JSONResponse(dict(stocks=[], error='종목 목록을 가져오지 못했습니다. 잠시 후 다시 검색해 주세요.'), status_code=503)
 
@@ -356,7 +387,7 @@ def market_api(index: str = ''):
 @router.get('/compare')
 def compare_page(request: Request):
     return templates.TemplateResponse(request=request, name='compare.html', headers=NO_STORE,
-                                      context=dict(watchlist=watched()[:5]))
+                                      context=dict(watchlist=[s['symbol'] for s in named_watchlist()[0] if not is_korean(s)][:5]))
 
 
 def compare_stock(stock, member, metrics, pending, prices, infos):
@@ -407,6 +438,8 @@ def compare_api(symbols: str = ''):
             if exc.status_code == 404:
                 raise HTTPException(404, f'{symbol} 종목을 찾지 못했습니다.', headers=NO_STORE) from None
             raise
+        if is_korean(stock):
+            raise HTTPException(400, '종목 비교는 미국 종목만 지원합니다.', headers=NO_STORE)
         selected[stock['symbol']] = stock
     snapshot = screener.read() or {}
     members = {item['symbol']: item for item in snapshot.get('stocks', [])}
@@ -505,8 +538,7 @@ def screener_refresh(request: Request):
     return JSONResponse(screener.status(), headers=NO_STORE)
 
 
-@router.get('/stocks')
-def stocks_page(request: Request):
+def named_watchlist():
     stocks, error = [], None
     for symbol in watched():
         try:
@@ -514,7 +546,22 @@ def stocks_page(request: Request):
         except (OSError, ValueError, KeyError, TypeError):
             stocks.append(dict(symbol=symbol, name=symbol, market=''))
             error = '종목 이름을 가져오지 못해 티커로 표시합니다.'
-    return templates.TemplateResponse(request=request, name='stocks.html', context=dict(stocks=stocks, error=error), headers=NO_STORE)
+    return stocks, error
+
+
+@router.get('/api/watchlist/catalysts')
+def watchlist_catalysts():
+    stocks, _ = named_watchlist()
+    return JSONResponse(dict(catalysts=thesis.catalysts(stocks)), headers=NO_STORE)
+
+
+@router.get('/stocks')
+def stocks_page(request: Request):
+    stocks, error = named_watchlist()
+    return templates.TemplateResponse(request=request, name='stocks.html', headers=NO_STORE,
+                                      context=dict(stocks=stocks, error=error, catalysts=thesis.catalysts(stocks),
+                                                   compare_symbols=[s['symbol'] for s in stocks if not is_korean(s)][:5],
+                                                   domestic=any(is_korean(s) for s in stocks)))
 
 
 @router.get('/stocks/{symbol}')
@@ -524,7 +571,7 @@ def stock_page(request: Request, symbol: str):
     except HTTPException as exc:
         stock, error, status = None, exc.detail, exc.status_code
     return templates.TemplateResponse(request=request, name='stock.html', status_code=status, headers=NO_STORE,
-                                      context=dict(stock=stock, error=error, watched=bool(stock) and stock['symbol'] in watched()))
+                                      context=dict(stock=stock, korean=is_korean(stock or {}), error=error, watched=bool(stock) and stock['symbol'] in watched()))
 
 
 @router.get('/api/quotes')
@@ -550,35 +597,143 @@ def candles_api(symbol: str, interval: str = '1d', extend: str = '0', adjusted: 
     return JSONResponse(dict(symbol=stock['symbol'], name=stock['name'], **result), headers=NO_STORE)
 
 
+def domestic_snapshot(symbol):
+    summary = thesis_summary(symbol, True)
+    return naver.industry_snapshot(symbol, summary)
+
+
 @router.get('/api/stocks/{symbol}/sector')
 def sector_api(symbol: str):
     stock = find(symbol)
-    result = peers.standing(screener.read(), stock['symbol'])
+    symbol = stock['symbol']
+    if is_korean(stock):
+        snapshot, pending = domestic_snapshot(symbol)
+        result = peers.standing(snapshot, symbol, peers.KOREA_GROUPS)
+        if snapshot is None:
+            result['message'] = '업종 자료를 모으는 중입니다.' if pending else '업종 자료를 가져오지 못했습니다.'
+        fields = {key: screener.FIELDS[key] for _, keys in peers.KOREA_GROUPS for key in keys}
+        return JSONResponse(dict(result, fields=fields, pending=pending, currency='KRW'), headers=NO_STORE)
+    result = peers.standing(screener.read(), symbol)
     return JSONResponse(dict(result, fields={key: screener.FIELDS[key] for key in peers.KEYS}), headers=NO_STORE)
 
 
 @router.get('/api/stocks/{symbol}/value')
 def value_api(symbol: str):
     stock = find(symbol)
-    return JSONResponse(fairvalue.estimate(screener.read(), stock['symbol']), headers=NO_STORE)
+    symbol = stock['symbol']
+    if is_korean(stock):
+        snapshot, pending = domestic_snapshot(symbol)
+        result = fairvalue.estimate(snapshot, symbol)
+        if snapshot is None:
+            result['message'] = '업종 자료를 모으는 중입니다.' if pending else '업종 자료를 가져오지 못했습니다.'
+        return JSONResponse(dict(result, pending=pending, currency='KRW'), headers=NO_STORE)
+    return JSONResponse(fairvalue.estimate(screener.read(), symbol), headers=NO_STORE)
+
+
+def thesis_symbol(symbol):
+    try:
+        return find(symbol)['symbol']
+    except HTTPException as exc:
+        raise HTTPException(exc.status_code, exc.detail, headers=NO_STORE) from None
+
+
+def stock_summary(symbol, korean=False):
+    return naver.load(symbol) if korean else fundamentals.load(symbol)
+
+
+def thesis_summary(symbol, korean=False):
+    try:
+        return stock_summary(symbol, korean)
+    except fundamentals.Unavailable as exc:
+        raise HTTPException(404, str(exc), headers=NO_STORE) from None
+    except (OSError, ValueError, KeyError, TypeError):
+        raise HTTPException(503, ('국내' if korean else 'SEC') + ' 재무 데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.', headers=NO_STORE) from None
+
+
+@router.get('/api/stocks/{symbol}/checkup')
+def checkup_api(symbol: str):
+    stock = find(symbol)
+    symbol = stock['symbol']
+    korean = is_korean(stock)
+    summary = thesis_summary(symbol, korean)
+    try:
+        if korean:
+            snapshot, _ = naver.industry_snapshot(symbol, summary)
+            value = thesis.estimate(snapshot, symbol)
+        else:
+            value = thesis.estimate(screener.read(), symbol)
+    except (OSError, ValueError, KeyError, TypeError):
+        value = None
+    report = checkup.checks(summary, value)
+    saved = thesis.status(symbol, None)['thesis']
+    triggers = saved['triggers'] if saved else []
+    price = None
+    if any(item['metric'] in ('price', 'per') for item in triggers):
+        try:
+            price = quotes([symbol])[symbol]['price']
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    per = next((item['own'] for item in (value or {}).get('methods', []) if item['key'] == 'per'), None)
+    if korean:
+        per = naver.valuation(summary)['per']
+    report['triggers'] = checkup.triggers(summary, triggers, price, per if per and per > 0 else None)
+    return JSONResponse(report, headers=NO_STORE)
+
+
+def thesis_basis(summary):
+    return max((quarter['end'] for quarter in summary.get('quarters', [])), default=None)
+
+
+@router.get('/api/stocks/{symbol}/thesis')
+def thesis_api(symbol: str):
+    stock = find(symbol)
+    symbol = stock['symbol']
+    try:
+        latest = thesis_basis(thesis_summary(symbol, is_korean(stock)))
+    except (HTTPException, ValueError, KeyError, TypeError):
+        latest = None
+    return JSONResponse(thesis.status(symbol, latest), headers=NO_STORE)
+
+
+@router.get('/api/stocks/{symbol}/thesis/history')
+def thesis_history_api(symbol: str):
+    return JSONResponse(dict(history=thesis.history(thesis_symbol(symbol))), headers=NO_STORE)
+
+
+@router.post('/api/stocks/{symbol}/thesis')
+def write_thesis_api(symbol: str, request: Request):
+    same_origin(request)
+    stock = find(symbol)
+    symbol = stock['symbol']
+    korean = is_korean(stock)
+    latest = thesis_basis(thesis_summary(symbol, korean))
+    active = thesis.start_with_conflict(symbol, korean=True) if korean else thesis.start_with_conflict(symbol)
+    if active is not None:
+        message = ('이미 작성하고 있습니다.' if active == symbol else
+                   f'다른 종목({active})을 작성하고 있습니다. 끝난 뒤 다시 눌러 주세요.')
+        raise HTTPException(409, message, headers=NO_STORE)
+    return JSONResponse(thesis.status(symbol, latest), status_code=202, headers=NO_STORE)
 
 
 @router.get('/api/stocks/{symbol}/fundamentals')
 def fundamentals_api(symbol: str):
     stock = find(symbol)
     try:
-        summary = fundamentals.load(stock['symbol'])
+        summary = stock_summary(stock['symbol'], is_korean(stock))
     except fundamentals.Unavailable as exc:
         raise HTTPException(404, str(exc)) from None
     except (OSError, ValueError, KeyError, TypeError):
-        raise HTTPException(503, 'SEC 재무 데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.') from None
-    try:
-        quote = quotes([stock['symbol']])[stock['symbol']]
-        info = toss.request('/api/v1/stocks?'+urlencode(dict(symbols=stock['symbol'])), token=toss.token())['result'][0]
-        value = fundamentals.valuation(summary, quote['price'], float(info['sharesOutstanding'] or 0), quote['currency'],
-                                       info['securityType'] == 'STOCK')
-    except (OSError, ValueError, KeyError, TypeError, IndexError):
-        value = dict(market_cap=None, per=None, pbr=None, note='현재가나 주식 수를 가져오지 못해 배수를 계산하지 않았습니다.')
+        raise HTTPException(503, ('국내' if is_korean(stock) else 'SEC') + ' 재무 데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.') from None
+    if is_korean(stock):
+        value = naver.valuation(summary)
+    else:
+        try:
+            quote = quotes([stock['symbol']])[stock['symbol']]
+            info = toss.request('/api/v1/stocks?'+urlencode(dict(symbols=stock['symbol'])), token=toss.token())['result'][0]
+            value = fundamentals.valuation(summary, quote['price'], float(info['sharesOutstanding'] or 0), quote['currency'],
+                                           info['securityType'] == 'STOCK')
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            value = dict(market_cap=None, per=None, pbr=None, note='현재가나 주식 수를 가져오지 못해 배수를 계산하지 않았습니다.')
     public = {key: item for key, item in summary.items() if key != 'per_share_data'}
     return JSONResponse(dict(public, valuation=value), headers=NO_STORE)
 

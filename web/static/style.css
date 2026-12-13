@@ -169,7 +169,7 @@ th[aria-sort=descending] .sort-button::after{content:' (높은 순)'}
 .plot-area{position:relative;margin-block:8px}
 #market-plot{touch-action:pan-y}
 #market-plot canvas{touch-action:pan-y}
-#plot-labels{position:absolute;z-index:3;inset:0;pointer-events:none;overflow:hidden}
+#plot-labels,.print-labels{position:absolute;z-index:3;inset:0;pointer-events:none;overflow:hidden}
 .pane-caption,.extreme{position:absolute;font-size:12px;white-space:nowrap;background:#17171cda}
 .pane-caption{left:8px;color:#aaa}
 .extreme.high{color:#f04452}.extreme.low{color:#3182f6}
@@ -454,3 +454,79 @@ html{scroll-padding-top:68px}
 @media(max-width:620px){.screener-table .match-select{display:grid;grid-template-columns:28px minmax(0,1fr);gap:0 5px;width:128px;padding-inline:4px}
 .screener-table .cap-rank{grid-row:1/4}
 .screener-table .match-select strong{max-width:100%;overflow:hidden;text-overflow:ellipsis}main{padding:20px 16px 48px}footer{padding:16px}.topbar{position:static;height:auto;padding:10px 16px 0;gap:0 20px}.topbar nav{height:40px}h1{font-size:22px}.page-heading{align-items:flex-start;gap:8px;margin-bottom:12px}.workbench-rail{padding:10px 12px}.workbench-rail .screener-field{grid-template-columns:minmax(0,1fr) 150px}.stock-rail .value-summary{grid-template-columns:1fr}}
+
+.thesis { --good:#1c6b47; --watch:#8a5a12; --bad:#b3261e; }
+.thesis-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.thesis-heading h2 { margin:0; }
+.thesis h3 small { color:var(--muted); font-size:13px; font-weight:normal; }
+.thesis-check { display:grid; grid-template-columns:4em 8em minmax(0,1fr); gap:10px; align-items:start; padding:8px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+.thesis-check small { display:block; color:var(--muted); font-size:12px; }
+.thesis-badge { text-align:center; border-radius:4px; background:var(--soft); color:var(--muted); font-size:12px; }
+.thesis-badge.good { color:var(--good); background:color-mix(in srgb,var(--good) 10%,white); }
+.thesis-badge.watch, .thesis-stale { color:var(--watch); background:color-mix(in srgb,var(--watch) 10%,white); }
+.thesis-badge.bad { color:var(--bad); background:color-mix(in srgb,var(--bad) 10%,white); }
+.thesis-ai { border-top:1px solid var(--line); margin-top:16px; padding-top:12px; }
+.thesis-check:last-child { border-bottom:0; }
+.thesis-meta { color:var(--muted); font-size:13px; }
+.thesis-stale { padding:6px 8px; }
+.thesis-statement { font-size:15px; color:var(--ink); font-weight:500; line-height:1.6; max-width:70ch; margin:8px 0 0; }
+.thesis-ai h4 { font-size:14px; font-weight:700; color:var(--ink); margin:16px 0 4px; }
+.thesis-ai ul { margin:0; padding-left:18px; }
+.thesis-ai li { font-size:14px; line-height:1.55; margin:0 0 4px; color:var(--ink); }
+.thesis-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.thesis-exits { border-left:3px solid var(--watch); padding-left:12px; }
+.thesis { overflow-wrap:anywhere; }
+@media(max-width:900px) { .thesis-columns { grid-template-columns:1fr; } }
+@media(max-width:620px) {
+  .thesis-check { grid-template-columns:4em minmax(0,1fr); gap:4px 8px; }
+  .thesis-check > div { grid-column:1/-1; }
+}
+
+.stock-actions{display:flex;gap:8px;flex-wrap:wrap}
+
+@media screen and (max-width:620px) {
+  .stock-page .plot-area { overflow:clip; }
+  .stock-page .chart-controls { flex-wrap:wrap; }
+}
+
+.print-plot { display:none; }
+
+@page { size:A4; margin:12mm; }
+@media print {
+  body { background:white; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+  .topbar, footer, .back-link, .stock-actions, .chart-toolbar, .chart-tools,
+  #chart-controls, #chart-settings, #thesis-write, #peer-link { display:none!important; }
+  main:has(.stock-page) { width:100%; max-width:none; padding:0; }
+  .stock-layout, .thesis-columns { display:block; }
+  .stock-page, .stock-page * { box-shadow:none!important; }
+  .stock-page a { text-decoration:underline; }
+  .stock-page a::after { content:none; }
+  .market-chart, .stock-page tr, .thesis-check, .peer-row, .thesis-ai li, .score, .result-chart { break-inside:avoid; }
+  .stock-page :is(h1,h2,h3,h4), .stock-section > h2 + p { break-after:avoid; }
+  .stock-rail #scores { display:block; break-before:avoid; }
+  .stock-rail #scores > .score + .score { margin-top:20px; }
+  .stock-page .table-scroll { overflow:visible; }
+  .stock-page table { font-size:11px; }
+  .stock-page th, .stock-page td { white-space:normal; overflow-wrap:anywhere; }
+  .stock-main .market-chart { box-sizing:border-box; width:186mm; max-width:100%; }
+  .plot-area:has(.print-plot) > :is(#market-plot, #plot-labels) { display:none; }
+  .print-plot { display:block; position:relative; zoom:var(--print-chart-scale); }
+  .print-chart { display:block; }
+}
+
+.thesis-triggers .thesis-check { grid-template-columns:4em minmax(0,1.5fr) minmax(0,1fr); }
+.thesis-history { margin-top:12px; }
+.thesis-history article { border-top:1px solid var(--line); padding:6px 0; }
+.catalyst-table { table-layout:fixed; white-space:normal; overflow-wrap:anywhere; }
+.catalyst-table th:first-child { width:18%; }
+.catalyst-table th:nth-child(2) { width:21%; }
+@media(max-width:620px) {
+  .thesis-triggers .thesis-check { grid-template-columns:4em minmax(0,1fr); }
+  .catalyst-table :is(th,td) { padding:6px; }
+  .catalyst-table th:first-child { width:23%; }
+}
+@media print { .thesis-history { display:none; } }
+
+.stock-page .estimated { color:var(--muted); background:var(--soft); }
+.stock-page .bar-column.estimated { background:transparent; }
+.stock-page .bar-column.estimated .bar-area i { opacity:.45; }
