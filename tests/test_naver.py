@@ -63,12 +63,28 @@ class NaverTests(unittest.TestCase):
         self.assertIsNone(actual[0]['revenue'])
         self.assertEqual(consensus, [])
 
+    def test_industry_balance_fallback(self):
+        def levels(cap=200, pbr=2, **year):
+            summary = dict(portal=dict(market_cap=cap, pbr=pbr), years=[dict(end='2025-12-31', **year)])
+            return naver.industry_row(dict(itemCode='005930'), '반도체', {}, own=summary)['levels']
+
+        with patch.object(naver, 'industry_return', return_value=None):
+            self.assertEqual(levels(debt_ratio=.4), dict(equity=100, liabilities=40))
+            self.assertEqual(levels(equity=80, debt_ratio=.4), dict(equity=80, liabilities=32))
+            self.assertEqual(levels(liabilities=12, debt_ratio=.4), dict(equity=100, liabilities=12))
+            self.assertEqual(levels(debt_ratio=0), dict(equity=100, liabilities=0))
+            self.assertEqual(levels(), dict(equity=100))
+            for invalid in (None, 0, -1):
+                self.assertEqual(levels(cap=invalid, debt_ratio=.4), {})
+                self.assertEqual(levels(pbr=invalid, debt_ratio=.4), {})
+
     def test_rank_excludes_losses_and_requires_five(self):
         data = normalized()
         rows = []
         for index, per in enumerate((5, 6, 7, 8, 9, -3)):
             bundle = dict(data, integration=dict(data['integration'], per=per))
             rows.append(naver.industry_row(dict(itemCode=f'{index:06d}', closePrice='100,000'), '반도체', bundle))
+        self.assertIn('revenue', rows[0]['levels'])
         before = peers.metric('per', rows[0], rows[:4] + rows[-1:])
         self.assertEqual(before['total'], 4)
         self.assertIsNone(before['rank'])

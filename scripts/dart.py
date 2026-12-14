@@ -28,13 +28,14 @@ ACCOUNTS = {
                'ifrs-full_PurchaseOfPropertyPlantAndEquipment'), ('유형자산의 취득', '유형자산 취득')),
     'assets': (('ifrs-full_Assets',), ('자산총계',)),
     'liabilities': (('ifrs-full_Liabilities',), ('부채총계',)),
+    'parent_equity': (('ifrs-full_EquityAttributableToOwnersOfParent',), ('지배기업의 소유주에게 귀속되는 자본', '지배주주지분')),
     'equity': (('ifrs-full_Equity',), ('자본총계',)),
     'current_assets': (('ifrs-full_CurrentAssets',), ('유동자산',)),
     'current_liabilities': (('ifrs-full_CurrentLiabilities',), ('유동부채',)),
     'eps': (('ifrs-full_DilutedEarningsLossPerShare',), ('희석주당이익', '희석주당순이익')),
 }
 FLOWS = ('revenue', 'operating_income', 'net_income')
-BALANCES = ('assets', 'liabilities', 'equity', 'current_assets', 'current_liabilities')
+BALANCES = ('assets', 'liabilities', 'equity', 'parent_equity', 'current_assets', 'current_liabilities')
 
 
 def download(endpoint, key, **params):
@@ -138,7 +139,8 @@ def quarterly(date, quarter, rows, previous, scope):
         filed = dt.date.fromisoformat(received).isoformat()
     except (TypeError, ValueError):
         filed = None
-    result = dict(end=date.isoformat(), filed=filed, basis=scope, derived=quarter == 4, equity=account(rows, 'equity'))
+    result = dict(end=date.isoformat(), filed=filed, basis=scope, derived=quarter == 4,
+                  equity=account(rows, 'equity'), parent_equity=account(rows, 'parent_equity'))
     for name in FLOWS + ('eps',):
         value = account(rows, name)
         if quarter == 4:

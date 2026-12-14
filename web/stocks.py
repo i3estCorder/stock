@@ -478,7 +478,8 @@ def screener_api():
     screener.refresh_if_old(snapshot)
     data = snapshot or dict(updated=None, complete=False, requested_session=None, stocks=[],
                             without_financials=[], failed=[], price_failed=[])
-    return JSONResponse(dict(data, status=screener.status()), headers=NO_STORE)
+    rows = [{k: v for k, v in row.items() if k != 'levels'} for row in data['stocks']]
+    return JSONResponse(dict(data, stocks=rows, status=screener.status()), headers=NO_STORE)
 
 
 @router.get('/api/screener/conditions')
@@ -636,12 +637,23 @@ def value_api(symbol: str):
     stock = find(symbol)
     symbol = stock['symbol']
     if is_korean(stock):
-        snapshot, pending = domestic_snapshot(symbol)
-        result = fairvalue.estimate(snapshot, symbol)
+        summary = thesis_summary(symbol, True)
+        snapshot, pending = naver.industry_snapshot(symbol, summary)
+        result = fairvalue.estimate(snapshot, symbol, summary, 'KRW')
         if snapshot is None:
             result['message'] = '업종 자료를 모으는 중입니다.' if pending else '업종 자료를 가져오지 못했습니다.'
         return JSONResponse(dict(result, pending=pending, currency='KRW'), headers=NO_STORE)
-    return JSONResponse(fairvalue.estimate(screener.read(), symbol), headers=NO_STORE)
+    snapshot = screener.read()
+    summary = None
+    if any(row['symbol'] == symbol for row in (snapshot or {}).get('stocks', [])):
+        try:
+            summary = fundamentals.load(symbol)
+        except (OSError, ValueError, KeyError, TypeError):
+            summary = fundamentals.load(symbol, cache_only=True)
+    result = fairvalue.estimate(snapshot, symbol, summary)
+    if stock.get('name', '').endswith('(ADR)') and symbol in thesis.company_aliases(cached_catalog()):
+        result['residual'] = fairvalue.residual_missing('재무 통화와 주가 통화가 달라 계산하지 않습니다.')
+    return JSONResponse(result, headers=NO_STORE)
 
 
 def thesis_stock(symbol, catalog=None):

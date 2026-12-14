@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import dart
+import fairvalue
 import fundamentals
 
 CACHE = Path(__file__).resolve().parents[1] / '.cache' / 'naver'
@@ -23,7 +24,7 @@ SYMBOL_LOCKS = {}
 JOBS = set()
 FAILED = {}
 AMOUNTS = {'매출액': 'revenue', '영업이익': 'operating_income', '당기순이익': 'net_income',
-           '지배주주순이익': 'parent_income', '자본총계': 'equity', '부채총계': 'liabilities',
+           '지배주주순이익': 'parent_income', '지배주주지분': 'parent_equity', '자본총계': 'equity', '부채총계': 'liabilities',
            '자산총계': 'assets', '유동자산': 'current_assets', '유동부채': 'current_liabilities'}
 PERCENTAGES = {'영업이익률': 'operating_margin', '순이익률': 'net_margin', 'ROE': 'roe', '부채비율': 'debt_ratio',
                '당좌비율': 'quick_ratio', '유보율': 'reserve_ratio'}
@@ -257,7 +258,13 @@ def industry_row(stock, sector, source, own=None):
         cap = numeric(stock.get('marketValueRaw'))
     if cap is None and (cap_in_eok := numeric(stock.get('marketValue'))) is not None:
         cap = cap_in_eok * 1e8
-    return dict(symbol=symbol, sector=sector, price=numeric(stock.get('closePrice')), market_cap=cap,
+    levels = fairvalue.levels(year)
+    pbr, debt = portal_data.get('pbr'), year.get('debt_ratio')
+    if 'equity' not in levels and (cap or 0) > 0 and (pbr or 0) > 0:
+        levels['equity'] = cap / pbr
+    if 'liabilities' not in levels and 'equity' in levels and debt is not None:
+        levels['liabilities'] = levels['equity'] * debt
+    return dict(symbol=symbol, sector=sector, levels=levels, price=numeric(stock.get('closePrice')), market_cap=cap,
                 per=portal_data.get('per'), pbr=portal_data.get('pbr'), psr=ratio(cap, revenue),
                 operating_margin=year.get('operating_margin') if year.get('operating_margin') is not None else ratio(year.get('operating_income'), revenue),
                 net_margin=year.get('net_margin') if year.get('net_margin') is not None else ratio(year.get('net_income'), revenue),
@@ -280,7 +287,9 @@ def collect_industry(code):
                 rows.append(industry_row(stock, name, portal(symbol, annual_only=True)))
         if not rows or not any(any(row.get(key) is not None for key in ('per', 'pbr', 'psr')) for row in rows):
             raise ValueError('업종 재무 자료가 없습니다.')
-        fundamentals.write_cache(path, dict(saved=dt.date.today().isoformat(), data=dict(stocks=rows, requested_session=max((str(obj(item).get('localTradedAt') or '')[:10] for item in stocks), default='') or None)))
+        session = max((str(obj(item).get('localTradedAt') or '')[:10] for item in stocks), default='')
+        data = dict(stocks=rows, updated=dt.datetime.now().isoformat(), industry_code=code, requested_session=session or None)
+        fundamentals.write_cache(path, dict(saved=dt.date.today().isoformat(), data=data))
     except (OSError, ValueError, KeyError, TypeError):
         with LOCK:
             FAILED[code] = time.monotonic() + 300
@@ -311,7 +320,7 @@ def industry_snapshot(symbol, summary):
             rows = [industry_row(dict(itemCode=symbol, closePrice=row['price'], marketValueRaw=row['market_cap']),
                                  row['sector'], {}, own=summary) if row['symbol'] == symbol else row
                     for row in snapshot['stocks']]
-            snapshot = dict(snapshot, stocks=rows)
+            snapshot = dict(snapshot, stocks=rows, regression_rows=snapshot['stocks'])
         if any(row['symbol'] == symbol for row in snapshot['stocks']):
             return snapshot, pending
     return None, pending

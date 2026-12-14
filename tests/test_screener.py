@@ -79,6 +79,7 @@ class ScreenerTests(unittest.TestCase):
         stock=data['stocks'][0]
         self.assertEqual([s['indices'] for s in data['stocks']],[['SP500','NASDAQ100'],['SP500'],['SP500']])
         self.assertEqual((stock['market_cap'],stock['per'],stock['growth'],stock['stability']),(200,20,60,None))
+        self.assertEqual(stock['levels'], summary()['years'][-1])
         self.assertAlmostEqual(stock['revenue_growth'],.1)
         self.assertEqual((m.STATE['done'],m.STATE['total'],m.STATE['error']),(3,3,None))
 
@@ -189,7 +190,9 @@ class ScreenerTests(unittest.TestCase):
         self.assertEqual((first['updated'],first['stocks']),(None,[]))
         deadline=time.monotonic()+5
         while m.status()['running'] and time.monotonic()<deadline:pass
-        self.assertEqual(len(self.client.get('/api/screener').json()['stocks']),3)
+        rows = self.client.get('/api/screener').json()['stocks']
+        self.assertEqual(len(rows),3)
+        self.assertNotIn('levels', rows[0])
 
     def test_second_refresh_is_ignored_while_running(self):
         m.STATE['running']=True

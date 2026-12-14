@@ -545,16 +545,19 @@ html{scroll-padding-top:68px}
   #theses-table :is(th,td) { padding:6px 4px; font-size:12px; }
   #theses-table .thesis-badge { padding:2px; }
 }
-.price-ruler { position:relative; height:calc(96px + var(--extra,0px)); margin:12px 0; font-size:12px; }
+.price-ruler { position:relative; height:calc(96px + var(--extra,0px) + var(--lanes,0px)); margin:12px 0; font-size:12px; }
 .price-band,.price-tick,.price-current,.price-estimate { position:absolute; transition:left 150ms,width 150ms; }
 .price-band { top:32px; height:10px; background:var(--soft); border:1px solid var(--blue); }
 .price-tick { top:28px; height:18px; border-left:2px solid var(--blue); }
 .price-current,.price-estimate { white-space:nowrap; transform:translateX(var(--offset)); color:var(--ink); }
 .price-axis {position:absolute; font-size:11px; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums}
-.price-estimate { bottom:0; color:var(--watch); }
+.price-estimate { top:calc(78px + var(--extra,0px) + var(--lane)); color:var(--watch); }
+.price-estimate.price-book { color:var(--blue); }
+.price-estimate.price-fit { color:var(--ink); }
+.value-table .number { overflow-wrap:anywhere; }
 .price-current::after,.price-estimate::before { content:""; position:absolute; left:calc(-1 * var(--offset)); transform:translateX(-50%); }
 .price-current::after { top:20px; border:6px solid transparent; border-bottom-color:var(--ink); }
-.price-estimate::before { top:calc(-37px - var(--extra,0px)); width:9px; height:9px; border-radius:50%; background:var(--watch); }
+.price-estimate::before { top:calc(-37px - var(--extra,0px) - var(--lane)); width:9px; height:9px; border-radius:50%; background:currentColor; }
 #value-controls summary { cursor:pointer; font-weight:600; }
 .assumption { display:grid; grid-template-columns:6em minmax(0,1fr) 4.5em; align-items:center; margin:8px 0; }
 .assumption input { padding:0; width:100%; accent-color:var(--blue); }

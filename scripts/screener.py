@@ -8,6 +8,7 @@ import threading
 import time
 import urllib.error
 from urllib.parse import urlencode
+import fairvalue
 import fundamentals
 import history
 import listings
@@ -195,6 +196,7 @@ def row(stock, indices, summary, quote, info, sector=None):
     scores = {item['name']: item['score'] for item in summary['scores']}
     ratio = lambda top, bottom: fundamentals.ratio(finite(top), finite(bottom))
     result = dict(symbol=stock['symbol'], name=stock['name'], indices=indices, price=price,
+                levels=fairvalue.levels(last) if summary.get('currency', 'USD') == 'USD' else {},
                 market_cap=value['market_cap'], per=value['per'], pbr=value['pbr'],
                 psr=ratio(value['market_cap'], last.get('revenue')) if value['multiples'] else None,
                 fcf_yield=ratio(last.get('free_cash'), value['market_cap']) if value['multiples'] else None,

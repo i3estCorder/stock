@@ -1,4 +1,7 @@
 from pathlib import Path
+import json
+import math
+import random
 import subprocess
 import sys
 import unittest
@@ -95,10 +98,13 @@ class FairValueTests(unittest.TestCase):
     def test_api(self):
         client = TestClient(app)
         found = lambda symbol: dict(symbol=symbol.upper(), name=symbol, market='NASDAQ') if symbol.upper() == 'A' else None
-        with patch.object(stocks, 'resolve', side_effect=found), patch.object(stocks.screener, 'read', return_value=SNAPSHOT):
+        with patch.object(stocks, 'resolve', side_effect=found), patch.object(stocks.screener, 'read', return_value=SNAPSHOT), \
+                patch.object(stocks.fundamentals, 'load', return_value=dict(latest_equity=dict(value=500), net_income_ttm=dict(value=45))):
             response = client.get('/api/stocks/a/value')
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.headers['cache-control'], 'no-store')
+            self.assertAlmostEqual(response.json()['residual']['price'], 500/1e8)
+            self.assertIn('다음 수집', response.json()['regression']['note'])
             self.assertEqual(response.json()['sector'], '정보기술')
             self.assertEqual(client.get('/api/stocks/nope/value').status_code, 404)
             self.assertIn('fair_value.js', client.get('/stocks/a').text)
@@ -106,6 +112,131 @@ class FairValueTests(unittest.TestCase):
     def test_fair_value_ui(self):
         result = subprocess.run(['node', 'tests/fair_value_ui.js'], cwd=ROOT, text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+
+
+class ModelTests(unittest.TestCase):
+    def test_residual(self):
+        target = row('J', '금융', market_cap=1000, payout_ratio=2)
+        summary = dict(latest_equity=dict(value=500), net_income_ttm=dict(value=45))
+        model = f.residual_income(target, summary)
+        self.assertEqual((model['price'], model['payout']), (50, 1))
+        for equity, message in [(-1, '0 이하'), (None, '없어')]:
+            bad = dict(summary, latest_equity=dict(value=equity))
+            self.assertIn(message, f.residual_income(target, bad)['note'])
+        self.assertIn('통화', f.residual_income(target, dict(summary, currency='KRW'))['note'])
+        self.assertIsNone(f.residual_income(target, {})['price'])
+        summary['quarters'] = [dict(end='2026-09-30', equity=510, parent_equity=480)]
+        self.assertEqual(f.residual_income(target, summary)['equity'], 480)
+
+    def test_browser_parity(self):
+        models = [f.residual_income(row('A', market_cap=1200, payout_ratio=.27),
+                                    dict(latest_equity=dict(value=500), net_income_ttm=dict(value=income)), cost=cost, years=n)
+                  for income, cost, n in [(320, .09, 10), (-30, .06, 3), (75, .14, 20)]]
+        script = "const f=require('./web/static/fair_value.js'); console.log(JSON.stringify(JSON.parse(process.argv[1]).map(f.residualIncome)))"
+        values = json.loads(subprocess.check_output(['node', '-e', script, json.dumps(models)], cwd=ROOT))
+        for model, value in zip(models, values):
+            self.assertAlmostEqual(value/model['price'], 1, places=7)
+
+    def test_implied_cost(self):
+        models = []
+        for income, years, cost in [(200, 10, .09), (75, 5, .14), (130, 20, .01), (80, 10, .4)]:
+            cap = f.residual_value(500, income/500, .2, years, cost)
+            target = row('A', market_cap=cap, payout_ratio=.2)
+            summary = dict(latest_equity=dict(value=500), net_income_ttm=dict(value=income))
+            model = f.residual_income(target, summary, years=years)
+            self.assertAlmostEqual(model['implied_cost'], cost, places=8)
+            models.append(model)
+        outside = f.residual_income(row('A'), summary)
+        self.assertIsNone(outside['implied_cost'])
+        self.assertEqual(outside['implied_note'], f.COST_NOTE)
+        missing = f.residual_income(target, {})
+        self.assertEqual(missing['implied_note'], missing['note'])
+        script = "const f=require('./web/static/fair_value.js'); console.log(JSON.stringify(JSON.parse(process.argv[1]).map(f.impliedCost)))"
+        values = json.loads(subprocess.check_output(['node', '-e', script, json.dumps(models+[outside])], cwd=ROOT))
+        self.assertIsNone(values[-1])
+        for model, value in zip(models, values):
+            self.assertLess(abs(value/model['implied_cost']-1), 1e-6)
+
+    def sample(self, scale=1):
+        rng = random.Random(42)
+        rows = []
+        for i in range(40):
+            equity = (2+rng.random())*scale
+            income = (2+rng.random())*scale*(-1)**i
+            debt = rng.random()*scale
+            x = dict(equity=equity, net_income=income, liabilities=debt)
+            sector = 'A' if i < 20 else 'B'
+            y = (1 + .7*math.log(equity) + (.3 if income > 0 else .25)*math.log(abs(income))
+                 + .4*debt/(equity+debt) + .2*(sector == 'B'))
+            rows.append(row(str(i), sector, levels=x, market_cap=math.exp(y)))
+        return rows
+
+    def test_scaled_regression(self):
+        for scale in (1, 1e12):
+            rows = self.sample(scale)
+            model = f.fit(rows + [dict(rows[0], symbol='J', sector='금융'), row('B', levels={'equity':1}),
+                                  dict(rows[1], symbol='C', market_cap=None)])
+            self.assertEqual(model['n'], 40)
+            self.assertAlmostEqual(model['r2'], 1)
+            self.assertAlmostEqual(model['intercept'], 1)
+            for k, b in dict(log_equity=.7, log_income=.3, loss_log_income=-.05, leverage=.4, sector_B=.2).items():
+                self.assertAlmostEqual(model['coefficients'][k], b)
+            self.assertAlmostEqual(model['results']['1']['gap'], 0)
+            self.assertAlmostEqual(f.regression(dict(stocks=rows), rows[0])['price'], 100)
+
+    def test_leave_one_out(self):
+        rows = self.sample(1e12)
+        for i, item in enumerate(rows):
+            item['market_cap'] *= 1 + (i % 4)*.03
+        model = f.fit(rows)
+        press = 0
+        for i, target in enumerate(rows):
+            refit = f.fit(rows[:i] + rows[i+1:])
+            x = target['levels']
+            income = math.log(abs(x['net_income']))
+            values = dict(log_equity=math.log(x['equity']), log_income=income,
+                          loss_log_income=income if x['net_income'] < 0 else 0,
+                          leverage=x['liabilities']/(x['liabilities']+x['equity']), sector_B=int(target['sector']=='B'))
+            predicted = refit['intercept'] + sum(values[k]*b for k, b in refit['coefficients'].items())
+            result = model['results'][target['symbol']]
+            self.assertLess(abs(result['predicted']/math.exp(predicted)-1), 1e-9)
+            self.assertAlmostEqual(result['gap'], target['market_cap']/math.exp(predicted)-1)
+            press += (math.log(target['market_cap'])-predicted)**2
+        mean = sum(math.log(r['market_cap']) for r in rows)/len(rows)
+        self.assertAlmostEqual(model['r2'], 1-press/sum((math.log(r['market_cap'])-mean)**2 for r in rows))
+
+    def test_rare_sector(self):
+        rows = self.sample()
+        rows[0]['sector'] = 'C'
+        rows[1]['sector'] = 'D'
+        self.assertIn('sector_기타', f.fit(rows)['variables'])
+        rows[1]['sector'] = 'A'
+        self.assertIn('영향이 너무 커', f.fit(rows)['results']['0']['note'])
+
+    def test_regression_exclusions(self):
+        rows = self.sample()
+        self.assertIn('다음 수집', f.regression(SNAPSHOT, ROWS[0])['note'])
+        self.assertIn('금융', f.regression(SNAPSHOT, row('J', '금융'))['note'])
+        self.assertIn('29개', f.fit(rows[:29])['note'])
+        for bad in [dict(equity=-1), dict(equity=0), dict(net_income=0), dict(net_income=None)]:
+            target = dict(rows[0], levels=rows[0]['levels'] | bad)
+            sample = rows[1:]+[target]
+            self.assertEqual(f.fit(sample)['n'], 39)
+            self.assertIn('로그 회귀', f.regression(dict(stocks=sample), target)['note'])
+        for item in rows:
+            item['levels']['equity'] = abs(item['levels']['net_income'])
+        self.assertIn('특이', f.fit(rows)['note'])
+
+    def test_regression_cache(self):
+        rows = self.sample()
+        snapshot = dict(stocks=rows, updated='first', industry_code='100')
+        with patch.dict(f.REGRESSIONS, clear=True), patch.object(f, 'fit', wraps=f.fit) as fit:
+            a = f.regression(snapshot, rows[0])
+            self.assertEqual(a['variables'], ['log_equity', 'log_income', 'loss_log_income', 'leverage'])
+            f.regression(snapshot, rows[1])
+            self.assertEqual(fit.call_count, 1)
+            f.regression(dict(snapshot, updated='next'), rows[1])
+            self.assertEqual(fit.call_count, 2)
 
 
 if __name__ == '__main__':

@@ -74,5 +74,26 @@ const answer = { sector: '정보기술', session: '2026-12-11', price: 100, mess
   assert.match(ids['value-status'].textContent, /스크리너 대상/);
   ids = page(() => ({ ok: false, json: async () => ({ detail: '종목을 찾지 못했습니다.' }) })); await settle();
   assert.equal(ids['value-status'].textContent, '종목을 찾지 못했습니다.');
+  const residual = {equity:500, market_cap:1000, shares:10, roe:.734, payout:.2, cost:.09, years:10, price:100};
+  const regression = {price:120, predicted:1200, market_cap:1000, n:42, variables:['log_equity','log_income','loss_log_income','leverage'], r2:.817, top:.25};
+  ids = page(() => ({ok:true,json:async()=>({...answer,dcf:null,residual,regression})}));
+  await settle();
+  const bank = ids['value-controls'].children[1].children;
+  assert.equal(bank[2].children[1].max, 74);
+  assert.equal(bank[4].children[2].textContent, '10년');
+  assert.match(ids['value-regression'].textContent, /42개.*제외 예측 설명력 R² 0.82.*25.0%/);
+  assert.match(view.regressionText({...regression, h_ii:.4}), /회계 수치가 특이한 종목이라 회귀 값이 불안정합니다/);
+  assert.doesNotMatch(view.regressionText({...regression, h_ii:15/42}), /불안정/);
+  assert.equal(ids['value-rows'].children.at(-1).children[3].textContent, '$120.00');
+  for (const edge of ['min','max']) {
+    for (const row of bank.slice(2,5)) {
+      const input = row.children[1];
+      input.value = input[edge];
+      input.oninput();
+    }
+    assert.equal(bank.at(-1).children.length, 2);
+    assert.match(bank.at(-1).children[1].textContent, /자본비용/);
+    assert.match(bank.at(-1).children[0].textContent, /잔여이익 가정의 주당 가치/);
+  }
   console.log('fair value ui ok');
 })().catch(error => { console.error(error); process.exit(1); });
