@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const {filingIndex,histogramColor,extremeText,volumeLabel,dateLabel,cash}=require('../web/static/stock_chart.js');
+const {extremeTop,filingIndex,histogramColor,extremeText,volumeLabel,dateLabel,cash}=require('../web/static/stock_chart.js');
 assert.deepEqual([[2,1],[1,2],[-2,-1],[-1,-2]].map(([v,p])=>histogramColor(v,p)),
   ['#f04452','#f9a7ad','#3182f6','#9cc5fb']);
 assert.equal(extremeText(128.33,127.53,Date.UTC(2026,11,12,1,35)/1000),'$128.33 (-0.6%, 12.12 01:35)');
@@ -50,3 +50,11 @@ assert.equal(filingIndex(bars, '2026-12-12'), 1);
 assert.equal(filingIndex(bars, '2026-12-11'), 0);
 assert.equal(filingIndex(bars, '2026-12-15'), -1);
 assert.equal(filingIndex(bars, null), -1);
+
+const lowTag = {left:20,right:200,top:270,bottom:288,height:18};
+const filing = {left:15,right:55,top:274,bottom:296};
+assert.equal(extremeTop(lowTag, [filing]), 250);
+assert.equal(extremeTop(lowTag, [{...filing,left:200,right:240}]), 270);
+assert.equal(extremeTop({...lowTag,top:20,bottom:38}, [filing]), 20);
+assert.equal(extremeTop(lowTag, []), 270);
+assert.equal(extremeTop({...lowTag,top:250,bottom:268}, [filing]), 250);

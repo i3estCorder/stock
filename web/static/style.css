@@ -564,6 +564,7 @@ html{scroll-padding-top:68px}
 .market-chart #next-event { display:block; margin:0 0 6px auto; max-width:100%; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .market-chart #next-event[hidden],.market-chart .filing-button[hidden] {display:none}
 .market-chart .filing-button { position:absolute; z-index:4; transform:translateX(-50%); padding:3px 5px; background:var(--soft); color:var(--blue); font-size:11px; white-space:nowrap; }
+.print-labels .filing-button {border-radius:5px; line-height:inherit}
 .filing-button::before {content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:currentColor; margin-right:3px}
 #filing-info { position:absolute; z-index:6; inset:12px 12px auto auto; width:min(325px,90%); padding:12px; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:8px; }
 .filing-line {position:absolute; inset-block:0; border-left:2px dashed var(--blue)}

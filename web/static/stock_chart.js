@@ -72,6 +72,16 @@
     if (!(left > 0 && left <= Number(interval)*60)) return '';
     return String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
   }
+  function extremeTop(tag, markers) {
+    let top = tag.top;
+    for (const mark of markers) {
+      if (tag.left < mark.right && tag.right > mark.left &&
+          tag.top < mark.bottom && tag.bottom + 6 > mark.top) {
+        top = Math.min(top, mark.top - tag.height - 6);
+      }
+    }
+    return top;
+  }
   function filingIndex(points, filed) {
     if (!filed || !points.length || filed < points[0].time) return -1;
     return points.findIndex(point => point.time >= filed);
@@ -80,7 +90,7 @@
   const cash = (value, close=value, korean=false) => korean ? Math.round(value).toLocaleString('ko-KR')+'원' : '$'+value.toFixed(precision(close));
   const signed = v => (v > 0 ? '+' : '') + v.toFixed(1)+'%';
   const extremeText = (v, close, time, interval, korean=false) => cash(v,close,korean)+' ('+signed((close/v-1)*100)+', '+dateLabel(time,interval)+')';
-  if (typeof module !== 'undefined') { module.exports = {filingIndex, histogramColor, extremeText, volumeLabel, dateLabel, cash, settings, futureTimes, countdownText}; return; }
+  if (typeof module !== 'undefined') { module.exports = {extremeTop, filingIndex, histogramColor, extremeText, volumeLabel, dateLabel, cash, settings, futureTimes, countdownText}; return; }
   window.openStockChart = symbol => {
     const L = LightweightCharts, $ = id => document.getElementById(id);
     const host = $('market-plot'), labels = $('plot-labels'), status = $('chart-message');
@@ -134,6 +144,12 @@
       const captions = labels.cloneNode(true);
       captions.removeAttribute('id');
       captions.classList.add('print-labels');
+      for (const {button} of reports) {
+        if (button.hidden) continue;
+        const mark = node('span', button.textContent, 'filing-button');
+        mark.style.cssText = button.style.cssText;
+        captions.append(mark);
+      }
       snapshot.append(image, captions);
       await image.decode();
       if (version !== snapshotVersion || printMedia?.matches) return;
@@ -268,6 +284,8 @@
         }
       }
       if (!prefs.extremes || !bars.length) return;
+      const markers = reports.filter(q => !q.button.hidden).map(q => q.button.getBoundingClientRect());
+      const origin = labels.getBoundingClientRect().top;
       for (const key of ['high','low']) {
         const high = key==='high';
         const bar=bars.reduce((a,b)=>(high?b[key]>a[key]:b[key]<a[key])?b:a);
@@ -276,7 +294,8 @@
         const x=chart.timeScale().timeToCoordinate(bar.time), y=price.priceToCoordinate(bar[key]);
         const left=Math.max(0,Math.min(width-tag.offsetWidth,x-tag.offsetWidth/2));
         tag.style.left=left+'px'; tag.style.setProperty('--tip',Math.max(2,x-left)+'px');
-        tag.style.top=Math.max(row,Math.min(main-24,y+(high?-26:8)))+'px';
+        tag.style.top=Math.min(main-24,Math.max(row,y+(high?-26:8)))+'px';
+        if (markers.length) tag.style.top = Math.max(0, extremeTop(tag.getBoundingClientRect(), markers) - origin) + 'px';
       }
     }
     function header(i) {
