@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,9 @@ GOOD = '# 가나 (개발)\n\n소개 문장이다.\n\n## 하는 일\n- 만든다\
 
 
 class OfficeTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(unittest.mock.patch.object(office.team_status, 'team_status', return_value={}))
+
     def read(self, text=None):
         with tempfile.TemporaryDirectory() as tmp:
             if text is not None:
@@ -21,7 +25,7 @@ class OfficeTests(unittest.TestCase):
             return office.read_profile('jobs', Path(tmp))
 
     def test_read(self):
-        self.assertEqual(self.read(GOOD), dict(name='가나', role='개발', does=[[('만든다', False)], [('고친다 ', False), ('a.md', True)]], avoids=[[('배포', False)]], ai='Codex'))
+        self.assertEqual(self.read(GOOD), dict(name='가나', role='개발', does=[[('만든다', False)], [('고친다 ', False), ('a.md', True)]], avoids=[[('배포', False)]]))
 
     def test_missing_or_bad_format(self):
         self.assertIsNone(self.read())
@@ -35,6 +39,7 @@ class OfficeTests(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn('aria-current="page">AI Office', page.text)
         self.assertEqual(page.text.count('class="office-card"'), 7)
+        self.assertEqual(page.text.count('class="office-less">접기<'), 7)
         self.assertLess(page.text.index('>시장</a>'), page.text.index('>AI Office</a>'))
         self.assertLess(page.text.index('<h2>일론'), page.text.index('<h2>미트닉'))
 
@@ -43,6 +48,23 @@ class OfficeTests(unittest.TestCase):
             page = TestClient(app).get('/office')
         self.assertEqual(page.status_code, 200)
         self.assertEqual(page.text.count('정보를 읽지 못했습니다'), 7)
+
+    def test_models(self):
+        team = {'일론': dict(ai='Claude', model='Opus 5.5', effort='low', at_start=False), '셜록': dict(ai='Claude', model='Opus 5.5', effort='기본값', at_start=True), '잡스': dict(reason='실행 중인 세션이 없음')}
+        with unittest.mock.patch.object(office.team_status, 'team_status', return_value=team):
+            page = TestClient(app).get('/office').text
+        self.assertIn('Claude Opus 5.5<small>effort low</small>', page)
+        self.assertIn('effort 기본값 (시작 때 값)</small>', page)
+        self.assertIn('확인 불가<small>실행 중인 세션이 없음</small>', page)
+        self.assertEqual(page.count('확인 불가<small>세션이 등록되지 않음</small>'), 4)
+
+    def test_avatar_definitions(self):
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run(['node', str(root/'tests/avatars.js')], cwd=root, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        page = TestClient(app).get('/office').text
+        for key in office.STAFF:
+            self.assertIn(f'data-avatar="{key}"', page)
 
 
 if __name__ == '__main__':
