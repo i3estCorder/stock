@@ -42,6 +42,32 @@ def array(value):
     return value if isinstance(value, list) else []
 
 
+def market_cap_from_stock(stock):
+    cap = numeric(obj(stock).get('marketValueRaw'))
+    if cap is None and (cap_in_eok := numeric(obj(stock).get('marketValue'))) is not None:
+        cap = cap_in_eok * 1e8
+    return cap
+
+
+def align_market_cap(summary, market_cap):
+    market_cap = numeric(market_cap)
+    portal = obj(summary.get('portal'))
+    portal_cap = numeric(portal.get('market_cap'))
+    if market_cap is None or market_cap <= 0 or portal_cap is None or portal_cap <= 0:
+        return summary
+    scale = market_cap / portal_cap
+    adjusted = dict(summary)
+    portal_copy = dict(portal)
+    portal_copy['market_cap'] = market_cap
+    for key in ('per', 'pbr'):
+        if portal_copy.get(key) is not None:
+            portal_copy[key] *= scale
+    if portal_copy.get('dividend_yield') is not None:
+        portal_copy['dividend_yield'] /= scale
+    adjusted['portal'] = portal_copy
+    return adjusted
+
+
 def numeric(raw):
     if type(raw) in (int, float):
         try:
@@ -255,9 +281,7 @@ def industry_row(stock, sector, source, own=None):
     revenue = year.get('revenue')
     cap = portal_data.get('market_cap')
     if cap is None:
-        cap = numeric(stock.get('marketValueRaw'))
-    if cap is None and (cap_in_eok := numeric(stock.get('marketValue'))) is not None:
-        cap = cap_in_eok * 1e8
+        cap = market_cap_from_stock(stock)
     levels = fairvalue.levels(year)
     pbr, debt = portal_data.get('pbr'), year.get('debt_ratio')
     if 'equity' not in levels and (cap or 0) > 0 and (pbr or 0) > 0:
@@ -284,7 +308,8 @@ def collect_industry(code):
             stock = obj(item)
             symbol = stock.get('itemCode')
             if isinstance(symbol, str) and re.fullmatch(r'[A-Z0-9]{6}', symbol):
-                rows.append(industry_row(stock, name, portal(symbol, annual_only=True)))
+                summary = summarize(portal(symbol, annual_only=True))
+                rows.append(industry_row(stock, name, {}, own=align_market_cap(summary, market_cap_from_stock(stock))))
         if not rows or not any(any(row.get(key) is not None for key in ('per', 'pbr', 'psr')) for row in rows):
             raise ValueError('업종 재무 자료가 없습니다.')
         session = max((str(obj(item).get('localTradedAt') or '')[:10] for item in stocks), default='')
@@ -317,9 +342,15 @@ def industry_snapshot(symbol, summary):
     snapshot, pending = industry(summary['portal'].get('industry'))
     if snapshot:
         if summary['source'] == 'DART':
-            rows = [industry_row(dict(itemCode=symbol, closePrice=row['price'], marketValueRaw=row['market_cap']),
-                                 row['sector'], {}, own=summary) if row['symbol'] == symbol else row
-                    for row in snapshot['stocks']]
+            rows = []
+            for row in snapshot['stocks']:
+                if row['symbol'] != symbol:
+                    rows.append(row)
+                    continue
+                cached_cap = row.get('market_cap')
+                own = align_market_cap(summary, cached_cap)
+                rows.append(industry_row(dict(itemCode=symbol, closePrice=row['price'], marketValueRaw=cached_cap),
+                                         row['sector'], {}, own=own))
             snapshot = dict(snapshot, stocks=rows, regression_rows=snapshot['stocks'])
         if any(row['symbol'] == symbol for row in snapshot['stocks']):
             return snapshot, pending

@@ -78,6 +78,60 @@ class NaverTests(unittest.TestCase):
                 self.assertEqual(levels(cap=invalid, debt_ratio=.4), {})
                 self.assertEqual(levels(pbr=invalid, debt_ratio=.4), {})
 
+    def test_dart_industry_snapshot_aligns_cap_and_multiples_to_cached_price(self):
+        summary = dict(
+            source='DART',
+            portal=dict(industry='278', market_cap=1000, per=10, pbr=2, dividend_yield=.04),
+            years=[dict(end='2025-12-31', revenue=100, net_income=20, equity=500)],
+        )
+        snapshot = dict(stocks=[dict(symbol='005930', price=100, market_cap=500, sector='반도체')])
+        with patch.object(naver, 'industry', return_value=(snapshot, False)), \
+                patch.object(naver, 'industry_return', return_value=None):
+            result, _ = naver.industry_snapshot('005930', summary)
+        row = result['stocks'][0]
+        self.assertEqual(row['price'], 100)
+        self.assertEqual(row['market_cap'], 500)
+        self.assertEqual(row['market_cap'] / row['price'], 5)
+        self.assertEqual(row['per'], 5)
+        self.assertEqual(row['pbr'], 1)
+        self.assertEqual(row['dividend_yield'], .08)
+        self.assertEqual(summary['portal'], dict(industry='278', market_cap=1000, per=10, pbr=2, dividend_yield=.04))
+
+    def test_dart_industry_snapshot_keeps_existing_values_without_portal_cap(self):
+        summary = dict(source='DART', portal=dict(industry='278', market_cap=None, per=10, pbr=2), years=[])
+        snapshot = dict(stocks=[dict(symbol='005930', price=100, market_cap=500, sector='반도체')])
+        with patch.object(naver, 'industry', return_value=(snapshot, False)), \
+                patch.object(naver, 'industry_return', return_value=None):
+            result, _ = naver.industry_snapshot('005930', summary)
+        row = result['stocks'][0]
+        self.assertEqual((row['market_cap'], row['per'], row['pbr']), (500, 10, 2))
+
+    def test_collect_industry_aligns_portal_values_to_list_cap(self):
+        source = dict(
+            integration=dict(market_cap=1000, per=10, pbr=2, dividend_yield=.04, industry='278'),
+            **{'finance/annual': ([dict(end='2025-12-31', revenue=100, net_income=20)], [])},
+        )
+        stocks = [
+            dict(itemCode='005930', closePrice=100, marketValueRaw=500),
+            dict(itemCode='000660', closePrice=100, marketValue='0.000005'),
+        ]
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(naver, 'CACHE', Path(tmp)), \
+                patch.object(naver, 'industry_list', return_value=('반도체', stocks)), \
+                patch.object(naver, 'portal', return_value=source), \
+                patch.object(naver, 'industry_return', return_value=None):
+            naver.collect_industry('278')
+            saved = json.loads((Path(tmp) / 'industry' / '278.json').read_text())['data']
+        self.assertEqual(len(saved['stocks']), 2)
+        for row in saved['stocks']:
+            self.assertAlmostEqual(row['market_cap'], 500)
+            self.assertEqual(row['price'], 100)
+            self.assertAlmostEqual(row['market_cap'] / row['price'], 5)
+            self.assertAlmostEqual(row['per'], 5)
+            self.assertAlmostEqual(row['pbr'], 1)
+            self.assertAlmostEqual(row['dividend_yield'], .08)
+        self.assertEqual(source['integration'], dict(market_cap=1000, per=10, pbr=2, dividend_yield=.04, industry='278'))
+
     def test_rank_excludes_losses_and_requires_five(self):
         data = normalized()
         rows = []

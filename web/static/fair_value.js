@@ -89,7 +89,16 @@ const fairValue = (() => {
     const scaled = value => value == null ? null : value * factor;
     return {...data, methods, low:scaled(data.low), high:scaled(data.high), middle:scaled(data.middle)};
   }
-  return { residualIncome, impliedCost, costText, regressionText, impliedPrice, presentValue, impliedGrowth, scenario, money, gap, percent, multiple, dcfText };
+  function rangeScale(prices, current) {
+    const sorted = [...prices].sort((a,b) => a-b), i = Math.floor(sorted.length/2);
+    const median = sorted.length % 2 ? sorted[i] : (sorted[i-1]+sorted[i])/2;
+    const clamp = price => median > 0 ? Math.min(3*median, Math.max(median/3, price)) : price;
+    const points = [current, ...prices.map(clamp)];
+    const low = Math.min(...points), high = Math.max(...points);
+    const position = value => low === high ? 50 : 2 + 96*(value-low)/(high-low);
+    return {current:position(current), at:price => price < clamp(price) ? 2 : price > clamp(price) ? 98 : position(price)};
+  }
+  return { rangeScale, residualIncome, impliedCost, costText, regressionText, impliedPrice, presentValue, impliedGrowth, scenario, money, gap, percent, multiple, dcfText };
 })();
 
 if (typeof document !== 'undefined' && document.getElementById('value-body')) (() => {
@@ -97,24 +106,26 @@ if (typeof document !== 'undefined' && document.getElementById('value-body')) ((
   const $ = id => document.getElementById(id);
   const element = (tag, text, className) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };
   const symbol = $('stock-page').dataset.symbol;
+  const currentPrice = data => Number($('stock-price').dataset.price) || data.price;
   function render(data, scope) {
     const korean = data.currency === 'KRW';
     const cards = [[`${scope} 배수 기준 중앙값`, data.middle], ['요약 범위 최저', data.low], ['요약 범위 최고', data.high]];
     $('value-summary').replaceChildren(...cards.map(([label, value]) => {
       const card = element('div', undefined, 'value-card');
-      card.append(element('span', label), element('strong', money(value, data.currency)), element('small', gap(value, data.price) || '계산할 수 있는 기준이 없습니다.'));
+      card.append(element('span', label), element('strong', money(value, data.currency)), element('small', gap(value, currentPrice(data)) || '계산할 수 있는 기준이 없습니다.'));
       return card;
     }));
     const methods = [...data.methods];
     const r = data.residual, g = data.regression;
-    const cap = v => !Number.isFinite(v) ? '-' : korean ? (v / 1e12).toFixed(2) + '조원' : '$' + (v / 1e9).toFixed(2) + 'B';
+    const cap = v => !Number.isFinite(v) ? '-' : korean ? quarterView.won(v) :
+      '$' + (v / 1e9).toLocaleString('en-US', {minimumFractionDigits:1, maximumFractionDigits:1}) + 'B';
     if (r) methods.push({...r, label:'잔여이익', cells:['ROE ' + fairValue.percent(r.roe), '자본비용 ' + fairValue.percent(r.cost)]});
     if (g) methods.push({...g, label:'회계 회귀', cells:[cap(g.market_cap), cap(g.predicted)]});
     $('value-rows').replaceChildren(...methods.map(item => {
       const row = element('tr'), head = element('th', item.label, 'plain'); head.scope = 'row';
       const price = element('td', money(item.price, data.currency), 'number');
       const note = korean ? item.note?.replaceAll('섹터', '업종') : item.note;
-      price.append(element('small', item.price == null ? note : gap(item.price, data.price)));
+      price.append(element('small', item.price == null ? note : gap(item.price, currentPrice(data))));
       if (item.price != null && note) price.append(element('small', note));
       const cells = item.cells || [multiple(item.key, item.own), multiple(item.key, item.median)];
       row.append(head, ...cells.map(text => element('td', text, 'number')), price);
@@ -124,41 +135,61 @@ if (typeof document !== 'undefined' && document.getElementById('value-body')) ((
   function controls(data, scope) {
     const root = $('value-controls'), dcf = data.dcf;
     const hasDCF = dcf?.cash > 0 && dcf.market_cap > 0 && Number.isFinite(dcf.growth);
-    const ruler = element('div', undefined, 'price-ruler');
-    const band = element('div', undefined, 'price-band');
-    const tick = element('div', undefined, 'price-tick');
-    const current = element('span', '현재가 ' + money(data.price, data.currency), 'price-current');
-    const estimate = element('span', '', 'price-estimate');
-    ruler.append(band, tick, current);
     const residual = data.residual, regression = data.regression;
     const hasResidual = Number.isFinite(residual?.price);
-    const book = element('span', '', 'price-estimate price-book');
-    const fitted = element('span', '', 'price-estimate price-fit');
-    const marks = [];
-    if (hasDCF) marks.push(estimate);
-    if (hasResidual) marks.push(book);
-    if (Number.isFinite(regression?.price)) marks.push(fitted);
-    ruler.append(...marks);
-    ruler.style.setProperty('--lanes', Math.max(0, marks.length - 1) * 22 + 'px');
-    marks.forEach((mark, i) => mark.style.setProperty('--lane', i * 22 + 'px'));
-    const axis = ['low', 'middle', 'high'].map(key => {
-      const label = element('span', '', 'price-axis');
-      ruler.append(label);
-      return {label, key};
-    });
-    function layoutAxis() {
-      const right = [];
-      const width = ruler.clientWidth;
-      for (const {label} of axis) {
-        if (label.hidden) continue;
-        const left = (width - label.offsetWidth) * label.position / 100;
-        let lane = right.findIndex(edge => edge + 6 <= left);
-        if (lane < 0) lane = right.length;
-        right[lane] = left + label.offsetWidth;
-        label.style.left = left + 'px';
-        label.style.top = 51 + lane * 17 + 'px';
-      }
-      ruler.style.setProperty('--extra', Math.max(0, right.length - 1) * 17 + 'px');
+    const lines = new Map();
+    function plot(adjusted, value, rate, impliedGrowth) {
+      const r = adjusted.residual;
+      const items = adjusted.methods.map(item => ({...item, label:scope + ' ' + item.label}));
+      items.push({key:'dcf', label:'DCF', price:value, note:dcf?.note || '성장률 자료 없음'},
+        {key:'residual', label:'잔여이익', ...r}, {key:'regression', label:'회계 회귀', ...regression});
+      const rows = items.filter(item => Number.isFinite(item.price)).sort((a,b) => a.price-b.price);
+      const current = currentPrice(data);
+      const scale = fairValue.rangeScale(rows.map(item => item.price), current);
+      const list = $('range-rows');
+      list.style.setProperty('--current', scale.current + '%');
+      const cash = v => money(v, data.currency);
+      $('range-current').textContent = '현재가 ' + cash(current) + ' 기준선';
+      const reason = note => note.replaceAll('섹터', scope)
+        .replace(/금융사는 .*계산하지 않습니다[.]/, '금융사 제외')
+        .replace(/(업종|섹터)에 비교할 값이 5개보다 적어 계산하지 않습니다[.]/, '$1 비교값 부족')
+        .replace('금융 종목은 회계 회귀를 계산하지 않습니다.', '금융사 제외')
+        .replace('다음 수집 뒤에 계산합니다.', '다음 수집 뒤 계산');
+      $('range-missing').textContent = items.filter(item => item.price == null && item.note)
+        .map(item => item.label + '(' + reason(item.note) + ')').join(', ');
+      if ($('range-missing').textContent) $('range-missing').textContent = '계산하지 않은 방법: ' + $('range-missing').textContent;
+      const nodes = rows.map(item => {
+        if (!lines.has(item.key)) {
+          const row = element('div', '', 'range-row');
+          const label = element('span'), track = element('div', '', 'range-track');
+          const dot = element('i'), amount = element('strong'), change = element('span'), detail = element('small');
+          const band = element('span', '', 'range-band');
+          track.append(band, dot);
+          const number = element('div', '', 'range-number');
+          number.append(amount, change, detail);
+          row.append(label, track, number);
+          lines.set(item.key, {row, label, dot, amount, change, detail, band});
+        }
+        const {row, label, dot, amount, change, detail, band} = lines.get(item.key);
+        label.textContent = item.key === 'dcf' ? 'DCF (성장 ' + fairValue.percent(rate) + ')' : item.label;
+        amount.textContent = cash(item.price);
+        change.textContent = gap(item.price, current).replace('현재가 대비 ', '');
+        const implied = item.key === 'dcf' ? impliedGrowth : item.key === 'residual' ? r.implied_cost : null;
+        detail.hidden = !Number.isFinite(implied);
+        if (!detail.hidden) {
+          const label = item.key === 'dcf' ? '성장률' : '자본비용';
+          detail.textContent = '주가가 뜻하는 ' + label + ' ' + fairValue.percent(implied);
+        }
+        dot.style.left = scale.at(item.price) + '%';
+        band.hidden = adjusted.low == null || !data.methods.some(m => m.key === item.key);
+        if (!band.hidden) {
+          band.style.left = scale.at(adjusted.low) + '%';
+          band.style.width = scale.at(adjusted.high)-scale.at(adjusted.low) + '%';
+        }
+        return row;
+      });
+      if (nodes.some((el,i) => list.children[i] !== el) || nodes.length !== list.children.length) list.replaceChildren(...nodes);
+      $('value-range').hidden = false;
     }
     const panel = element('details');
     panel.open = true;
@@ -187,10 +218,10 @@ if (typeof document !== 'undefined' && document.getElementById('value-body')) ((
     const years = hasResidual && slider('초과이익 기간', 3, 20, 1, residual.years, '년');
     const reset = element('button', '기본값으로', 'secondary');
     reset.type = 'button';
-    const result = element('div');
+    const result = $('value-results');
     result.setAttribute('aria-live', 'polite');
-    panel.append(reset, result);
-    root.replaceChildren(ruler, panel);
+    panel.append(reset);
+    root.replaceChildren(panel);
     function update(printing = false) {
       let adjusted = fairValue.scenario(data, printing ? 1 : factor());
       if (hasResidual && !printing) {
@@ -198,55 +229,36 @@ if (typeof document !== 'undefined' && document.getElementById('value-body')) ((
         adjusted = {...adjusted, residual:{...model, price:fairValue.residualIncome(model), implied_cost:fairValue.impliedCost(model)}};
       }
       render(adjusted, scope);
-      $('value-cost').textContent = hasResidual ? fairValue.costText(adjusted.residual) : '';
+      result.replaceChildren();
       const header = $('value-target');
       header.textContent = printing || factor() === 1 ? '비교 기준' : '가정값 / 기준';
       inputs.forEach(({input, output, initial, unit}) => {
         output.textContent = Number((input.changed ? Number(input.value) : initial).toFixed(2)) + unit;
       });
-      let value = null;
+      const startGrowth = hasDCF && (printing ? dcf.growth : growth());
+      let value = null, implied = null;
       if (hasDCF) {
-        const rate = discount(), perpetual = Math.min(terminal(), rate - .01);
-        value = data.price * fairValue.presentValue(dcf.cash, growth(), rate, perpetual, dcf.years) / dcf.market_cap;
-        const implied = fairValue.impliedGrowth(dcf.cash, dcf.market_cap, rate, perpetual, dcf.years);
-        estimate.textContent = 'DCF 가정 가치 ' + money(value, data.currency);
-        result.replaceChildren(element('p', '이 가정의 주당 가치 ' + money(value, data.currency) + ', ' + gap(value, data.price)),
-          element('p', '할인율 ' + fairValue.percent(rate) + ', 영구성장 ' + Number((perpetual * 100).toFixed(2)) +
-            '%에서 지금 주가가 필요로 하는 성장률 연 ' + fairValue.percent(implied)));
-      }
-      const bookPrice = adjusted.residual?.price;
+        const rate = printing ? dcf.discount : discount();
+        const perpetual = printing ? dcf.terminal : Math.min(terminal(), rate - .01);
+        value = data.price * fairValue.presentValue(dcf.cash, startGrowth, rate, perpetual, dcf.years) / dcf.market_cap;
+        implied = fairValue.impliedGrowth(dcf.cash, dcf.market_cap, rate, perpetual, dcf.years);
+        result.append(element('p', 'DCF ' + money(value, data.currency) + ', ' + gap(value, currentPrice(data)) +
+          ', 할인율 ' + fairValue.percent(rate) + ', 영구성장 ' + fairValue.percent(perpetual) +
+          '에서 필요한 성장률 연 ' + fairValue.percent(implied)));
+      } else if (dcf?.note) result.append(element('p', '역DCF: ' + dcf.note));
       if (hasResidual) {
-        if (!hasDCF) result.replaceChildren();
-        book.textContent = '잔여이익 ' + money(bookPrice, data.currency);
-        result.append(element('p', '잔여이익 가정의 주당 가치 ' + money(bookPrice, data.currency) + ', ' + gap(bookPrice, data.price)),
-          element('p', fairValue.costText(adjusted.residual)));
+        const model = adjusted.residual;
+        result.append(element('p', '잔여이익 가정의 주당 가치 ' + money(model.price, data.currency) + ', ' + gap(model.price, currentPrice(data))),
+          element('p', fairValue.costText(model)));
       }
-      fitted.textContent = '회계 회귀 ' + money(regression?.price, data.currency);
-      const values = [adjusted.low, adjusted.high, data.price, value, bookPrice, regression?.price].filter(Number.isFinite);
-      const low = Math.min(...values), span = Math.max(...values) - low;
-      const position = price => span ? 5 + 90 * (price - low) / span : 50;
-      for (const {label, key} of axis) {
-        label.hidden = adjusted[key] == null;
-        label.textContent = money(adjusted[key], data.currency);
-        label.position = position(adjusted[key]);
-      }
-      layoutAxis();
-      band.hidden = tick.hidden = adjusted.low == null;
-      band.style.left = position(adjusted.low) + '%';
-      band.style.width = position(adjusted.high) - position(adjusted.low) + '%';
-      tick.style.left = position(adjusted.middle) + '%';
-      for (const [marker, price] of [[current, data.price], [estimate, value], [book, bookPrice], [fitted, regression?.price]]) {
-        if (!Number.isFinite(price)) continue;
-        marker.style.left = position(price) + '%';
-        marker.style.setProperty('--offset', -position(price) + '%');
-      }
+      plot(adjusted, value, startGrowth, implied);
     }
     reset.onclick = () => {
       inputs.forEach(({input, initial}) => { input.changed = false; input.value = initial; });
       update();
     };
     update();
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutAxis).observe(ruler);
+    if (window.MutationObserver) new MutationObserver(() => update()).observe($('stock-price'), {attributes:true, attributeFilter:['data-price']});
     window.addEventListener('beforeprint', () => update(true));
     window.addEventListener('afterprint', () => update());
   }

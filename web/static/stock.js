@@ -1,8 +1,33 @@
 (() => {
   const page = document.getElementById('stock-page'), symbol = page.dataset.symbol, path = encodeURIComponent(symbol);
   let originalTitle;
+  const opened = new Set();
+  const links = [...(page.querySelectorAll?.('.detail-nav a') || [])];
+  links.sort((a,b) => document.getElementById(a.hash.slice(1)).compareDocumentPosition(
+    document.getElementById(b.hash.slice(1))) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  function markSection() {
+    const visible = links.filter(link => {
+      const target = document.getElementById(link.hash.slice(1));
+      link.hidden = !target.offsetHeight;
+      return !link.hidden;
+    });
+    const current = visible.filter(link => document.getElementById(link.hash.slice(1)).getBoundingClientRect().top <= 125).at(-1) || visible[0];
+    for (const link of visible) {
+      if (link === current) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  window.addEventListener('scroll', markSection, {passive:true});
+  if (window.ResizeObserver) new ResizeObserver(markSection).observe(page);
+  markSection();
   document.getElementById('export-pdf').addEventListener('click', () => window.print());
   window.addEventListener('beforeprint', () => {
+    for (const disclosure of page.querySelectorAll?.('.method-info, .thesis-more') || []) {
+      if (!disclosure.open) {
+        opened.add(disclosure);
+        disclosure.open = true;
+      }
+    }
     originalTitle ??= document.title;
     const now = new Date();
     const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
@@ -11,6 +36,8 @@
   });
   window.addEventListener('afterprint', () => {
     if (originalTitle === undefined) return;
+    for (const disclosure of opened) disclosure.open = false;
+    opened.clear();
     document.title = originalTitle;
     originalTitle = undefined;
   });
@@ -118,6 +145,9 @@
     document.getElementById('fundamentals-status').hidden = true;
     document.getElementById('scores').closest('section').hidden = !data.scores.length;
     showScores(data.scores); showResults(data); window.showQuarters(data);
+    for (const table of page.querySelectorAll('#performance .table-scroll')) {
+      table.scrollLeft = table.scrollWidth;
+    }
     const value = data.valuation, cap = value.market_cap, note = document.getElementById('valuation-note');
     text('fact-cap', missing(cap) ? '-' : data.currency === 'KRW' ? quarterView.won(cap) : cap >= 1e12 ? `$${(cap / 1e12).toFixed(2)}T` : `$${billions(cap)}B`);
     // An empty multiple means a loss or negative equity only when multiples were calculated at all.

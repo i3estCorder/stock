@@ -36,7 +36,20 @@
     return item;
   }
 
+  let items;
+  function summary() {
+    const link = document.getElementById('check-summary');
+    link.hidden = !data.thesis || !items?.length;
+    link.replaceChildren();
+    if (link.hidden) return;
+    node('span', link, '투자 논리');
+    for (const key of ['bad','watch','good']) {
+      node('span', link, labels[key] + ' ' + items.filter(item => item.status === key).length, 'thesis-badge ' + key);
+    }
+  }
+
   function render() {
+    summary();
     section.hidden = missingReport && !data.mentioned_by?.length && !data.thesis;
     const origin = document.getElementById('thesis-origin');
     origin.hidden = !data.basis_symbol || data.basis_symbol === symbol;
@@ -54,10 +67,23 @@
     if (model.message) node('p', result, model.message).setAttribute('role', 'status');
     const thesis = data.thesis;
     document.getElementById('next-event').hidden = true;
+    const event = document.getElementById('fact-event');
+    event.textContent = '-';
+    event.removeAttribute?.('href');
+    event.title = '';
+    event.onclick = null;
+    let more;
+    function details() {
+      if (!more) {
+        more = node('details', result, null, 'thesis-more');
+        node('summary', more, '근거와 리스크, 관련 회사 및 일정');
+      }
+      return more;
+    }
     function companies(title, items, reverse = false) {
       if (!items?.length) return;
-      node('h4', result, title);
-      const ul = node('ul', result);
+      node('h4', details(), title);
+      const ul = node('ul', details());
       for (const item of items) {
         const li = node('li', ul);
         const label = window.stockRelations.labels[item.relation];
@@ -94,15 +120,15 @@
       const ul = node('ul', group);
       values.forEach(value => node('li', ul, value));
     }
-    if (thesis.changes?.length) list(result, '지난번과 달라진 점', thesis.changes);
-    const columns = node('div', result, null, 'thesis-columns');
+    if (thesis.changes?.length) list(details(), '지난번과 달라진 점', thesis.changes);
+    const columns = node('div', details(), null, 'thesis-columns');
     list(columns, '근거', thesis.pillars);
     list(columns, '리스크', thesis.risks);
     companies('관련 회사', thesis.related);
     companies('다른 투자 논리에서 언급', data.mentioned_by, true);
-    list(result, '이럴 때 다시 본다', thesis.exits, 'thesis-exits');
+    list(details(), '이럴 때 다시 본다', thesis.exits, 'thesis-exits');
     if (thesis.catalysts.length) {
-      const heading = node('h4', result, '일정');
+      const heading = node('h4', details(), '일정');
       heading.tabIndex = -1;
       const today = new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Seoul'});
       const next = thesis.catalysts.filter(item => /^\d{4}-\d{2}-\d{2}/.test(item.when) &&
@@ -112,9 +138,12 @@
       if (next) {
         button.hidden = false;
         button.textContent = '다음 일정 ' + next.when.slice(5,10) + ' ' + next.event;
-        button.onclick = () => { heading.focus(); heading.scrollIntoView({block:'center'}); };
+        event.textContent = next.when.slice(5,10);
+        event.href = '#thesis-section';
+        event.title = next.event;
+        event.onclick = button.onclick = e => { e.preventDefault(); more.open = true; heading.focus(); heading.scrollIntoView({block:'center'}); };
       }
-      const table = node('table', node('div', result, null, 'table-scroll'), null, 'matches-table');
+      const table = node('table', node('div', details(), null, 'table-scroll'), null, 'matches-table');
       const header = node('tr', node('thead', table));
       ['시기', '이벤트', '메모'].forEach(title => node('th', header, title).scope = 'col');
       const body = node('tbody', table);
@@ -190,7 +219,9 @@
       const basis = document.getElementById('thesis-basis');
       basis.textContent = payload.basis ? payload.basis + ' 분기 기준' : '';
       checks.replaceChildren();
-      renderChecks(checks, payload.items);
+      items = payload.items;
+      summary();
+      renderChecks(checks, items);
       if (payload.triggers?.length) {
         node('h3', checks, '투자 논리 조건');
         renderChecks(node('div', checks, null, 'thesis-triggers'), payload.triggers);

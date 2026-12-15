@@ -9,6 +9,8 @@ const document = {
     return nodes[id] ??= {dataset: {symbol: 'GOOGL', name: '알파벳'}, addEventListener(type, listener) { this[type] = listener; }};
   }
 };
+const disclosures = [{open:true}, {open:false}];
+document.getElementById('stock-page').querySelectorAll = selector => selector.includes('method-info') ? disclosures : [];
 let printed = 0;
 const window = {
   openStockChart() {},
@@ -26,5 +28,7 @@ assert.equal(document.title, '기존 제목');
 handlers.beforeprint();
 handlers.beforeprint();
 assert.equal(document.title, 'GOOGL 알파벳 2026-01-02');
+assert.ok(disclosures.every(d => d.open));
 handlers.afterprint();
+assert.deepEqual(disclosures.map(d => d.open), [true,false]);
 assert.equal(document.title, '기존 제목');

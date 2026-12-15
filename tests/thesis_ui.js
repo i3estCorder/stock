@@ -37,7 +37,7 @@ async function testConflict(peers) {
     async fetch(url, {method}) {
       requests.push(method);
       if (method === 'POST') return {ok: false, status: 409, json: async () => ({detail: message})};
-      return {ok: true, json: async () => url.endsWith('/checkup') ? {items: []} : url.endsWith('/history') ? {history: []} :
+      return {ok: true, json: async () => url.endsWith('/checkup') ? {items: [{status:'bad'}, {status:'watch'}]} : url.endsWith('/history') ? {history: []} :
         {state: 'idle', watched:['000660'], thesis:{...saved, peers_used:peers, pillars:[],risks:[],exits:[],catalysts:[],
           related:[{symbol:'000660', name:'SK하이닉스', relation:'supplier', note:'관계 근거'}]},
          mentioned_by:[{symbol:'MU', name:'마이크론', relation:'target', note:'역방향 근거'}]}};
@@ -52,7 +52,10 @@ async function testConflict(peers) {
     assert.deepEqual(peerLine.children.filter(el => el.href).map(el => [el.textContent, el.href]),
       peers.map(code => [code, '/stocks/' + code]));
   } else assert.equal(peerLine, undefined);
-  const items = title => groups[groups.findIndex(el => el.textContent === title) + 1].children[0].children;
+  const more = groups.find(el => el.className === 'thesis-more');
+  assert.ok(!more.open);
+  assert.deepEqual(elements['check-summary'].children.map(el => el.textContent), ['투자 논리','경고 1','주의 1','양호 0']);
+  const items = title => more.children[more.children.findIndex(el => el.textContent === title) + 1].children[0].children;
   const related = items('관련 회사'), reverse = items('다른 투자 논리에서 언급');
   assert.deepEqual(related.map(n => n.textContent.trim()), ['공급사','SK하이닉스','관심종목','관계 근거']);
   assert.equal(related[1].href, '/stocks/000660');

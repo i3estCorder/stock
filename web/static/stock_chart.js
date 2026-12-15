@@ -456,7 +456,16 @@
           if(keyboard>=0)keyboard+=Math.max(0,offset);
         }
         points=data.points;more=data.more;draw(range);delay=0;
-        $('stock-price').textContent=formatCash(points.at(-1).close);
+        function showPrice(value, session) {
+          $('stock-price').textContent = formatCash(value);
+          $('stock-price').dataset.price = value;
+          const prev = prefs.interval === '1d' && points.findLast(p => p.time < session)?.close;
+          const change = $('stock-change');
+          const percent = prev > 0 ? Number(((value/prev-1)*100).toFixed(1)) : null;
+          change.textContent = percent == null ? '' : signed(percent);
+          change.className = percent < 0 ? 'down' : percent > 0 ? 'up' : '';
+        }
+        showPrice(points.at(-1).close, points.at(-1).time);
         $('stock-price-time').textContent=minute()?dateLabel(Date.parse(data.last_stamp)/1000+32400)+' 분봉 종료 시각 (한국 시간)':(data.session || data.last_stamp.slice(0,10))+' 거래일 일봉 기준';
         if(korean) {
           try {
@@ -464,7 +473,7 @@
             const quote = (await quoteResponse.json()).quotes?.[symbol];
             if(gen!==generation)return;
             if (quoteResponse.ok && quote?.currency === 'KRW' && Number.isFinite(quote.price)) {
-              $('stock-price').textContent = formatCash(quote.price);
+              showPrice(quote.price, new Date(quote.time).toLocaleDateString('sv-SE', {timeZone:'Asia/Seoul'}));
               $('stock-price-time').textContent = dateLabel(Date.parse(quote.time)/1000+32400) + ' 시세 (한국 시간)';
             }
           } catch {

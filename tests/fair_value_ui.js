@@ -17,7 +17,7 @@ class Node { constructor(tag) { this.tagName = tag; this.children = []; this.cla
   append(...n) { this.children.push(...n); } replaceChildren(...n) { this.children = n; } }
 function page(respond) {
   const ids = {};
-  const context = { window:{addEventListener(){}}, document: { getElementById: id => ids[id] ??= new Node('div'), createElement: tag => new Node(tag) },
+  const context = { quarterView:require('../web/static/quarters.js'), window:{addEventListener(){}}, document: { getElementById: id => ids[id] ??= new Node('div'), createElement: tag => new Node(tag) },
     encodeURIComponent, Number, Math, fetch: async () => respond() };
   ids['stock-page'] = new Node('div'); ids['stock-page'].dataset.symbol = 'NVDA';
   ids['value-body'] = new Node('div'); ids['value-body'].hidden = true;
@@ -34,7 +34,7 @@ const answer = { sector: '정보기술', session: '2026-12-11', price: 100, mess
   let ids = page(() => ({ ok: true, json: async () => answer })); await settle();
   assert.equal(ids['value-status'].textContent, '정보기술 섹터 기준, 2026-12-11 종가 $100.00.');
   assert.equal(ids['value-body'].hidden, false);
-  assert.equal(ids['value-controls'].children[1].children.length, 4);
+  assert.equal(ids['value-controls'].children[0].children.length, 3);
   for (const factor of [.5, 1.5]) {
     const adjusted = view.scenario(answer, factor);
     assert.equal(adjusted.high, answer.high * factor);
@@ -43,21 +43,38 @@ const answer = { sector: '정보기술', session: '2026-12-11', price: 100, mess
   }
   const live = page(() => ({ok:true, json:async()=>({...answer,dcf:{...answer.dcf,cash:5,market_cap:100}})}));
   await settle();
-  const panel = live['value-controls'].children[1];
+  const panel = live['value-controls'].children[0];
+  const dcfRow = live['range-rows'].children.find(row => row.children[0].textContent.startsWith('DCF'));
+  const growthText = () => dcfRow.children[2].children[2].textContent;
+  const initial = growthText();
+  assert.equal(initial, '주가가 뜻하는 성장률 ' + view.percent(view.impliedGrowth(5,100,.09,.025,10)));
   for (const edge of ['min','max']) {
     for (const row of panel.children.slice(1,5)) {
       const slider = row.children[1];
       slider.value = slider[edge];
       slider.oninput();
     }
-    const sentences = panel.children.at(-1).children;
-    assert.equal(sentences.length, 2);
+    assert.notEqual(growthText(), initial);
+    const sentences = live['value-results'].children;
+    assert.equal(sentences.length, 1);
     for (const sentence of sentences) assert.doesNotMatch(sentence.textContent, /NaN|Infinity/);
   }
   panel.children[5].onclick();
   assert.equal(panel.children[1].children[2].textContent,'100%');
-  const labels = ids['value-controls'].children[0].children.filter(child => child.className === 'price-axis');
-  assert.deepEqual(labels.map(el => el.textContent), ['$60.00', '$120.00', '$200.00']);
+  const rows = ids['range-rows'].children;
+  assert.deepEqual(rows.map(row => row.children[0].textContent), ['섹터 PBR', '섹터 PER']);
+  assert.match(ids['range-missing'].textContent, /잉여현금흐름/);
+  const first = live['range-rows'].children.find(row => row.children[0].textContent === '섹터 PER');
+  const factor = panel.children[1].children[1];
+  factor.value = 50;
+  factor.oninput();
+  assert.equal(first.children[2].children[0].textContent, '$150.00');
+  assert.equal(live['range-rows'].children[1], first);
+  const scale = view.rangeScale([1, 90, 100, 110, 900], 100);
+  assert.equal(scale.at(1), scale.at(100/3));
+  assert.equal(scale.at(900), scale.at(300));
+  assert.equal(scale.current, scale.at(100));
+  assert.equal(view.rangeScale([10], 10).current, 50);
   const cards = ids['value-summary'].children;
   assert.deepEqual(cards[0].children.map(n => n.textContent), ['섹터 배수 기준 중앙값', '$120.00', '현재가 대비 +20.0%']);
   const [per, pbr, fcf] = ids['value-rows'].children;
@@ -78,7 +95,7 @@ const answer = { sector: '정보기술', session: '2026-12-11', price: 100, mess
   const regression = {price:120, predicted:1200, market_cap:1000, n:42, variables:['log_equity','log_income','loss_log_income','leverage'], r2:.817, top:.25};
   ids = page(() => ({ok:true,json:async()=>({...answer,dcf:null,residual,regression})}));
   await settle();
-  const bank = ids['value-controls'].children[1].children;
+  const bank = ids['value-controls'].children[0].children;
   assert.equal(bank[2].children[1].max, 74);
   assert.equal(bank[4].children[2].textContent, '10년');
   assert.match(ids['value-regression'].textContent, /42개.*제외 예측 설명력 R² 0.82.*25.0%/);
@@ -91,9 +108,14 @@ const answer = { sector: '정보기술', session: '2026-12-11', price: 100, mess
       input.value = input[edge];
       input.oninput();
     }
-    assert.equal(bank.at(-1).children.length, 2);
-    assert.match(bank.at(-1).children[1].textContent, /자본비용/);
-    assert.match(bank.at(-1).children[0].textContent, /잔여이익 가정의 주당 가치/);
+    assert.equal(ids['value-results'].children.length, 2);
+    assert.match(ids['value-results'].children[1].textContent, /자본비용/);
+    assert.match(ids['value-results'].children[0].textContent, /잔여이익 가정의 주당 가치/);
   }
+  const kr = page(() => ({ok:true,json:async()=>({...answer,currency:'KRW',regression:{
+    ...regression,market_cap:1049410000000000,predicted:973490000000000}})}));
+  await settle();
+  const caps = kr['value-rows'].children.at(-1).children;
+  assert.deepEqual(caps.slice(1,3).map(cell => cell.textContent), ['1,049.4조원','973.5조원']);
   console.log('fair value ui ok');
 })().catch(error => { console.error(error); process.exit(1); });

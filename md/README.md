@@ -19,7 +19,8 @@
 | [pdf.md](pdf.md) | 종목 화면 PDF 저장, 인쇄 레이아웃, 모바일 넘침 | 6531385 |
 | [korea.md](korea.md) | 국내 주식 검색, 시세와 차트, 재무(네이버, DART), 업종 비교 | 12acdab, 6531385 |
 | [interactive.md](interactive.md) | 적정 주가 가정 조절, 차트 실적 공시 표시, 어디서나 종목 찾기, 행 펼치기 | c0b37e1 |
-| [valuation.md](valuation.md) | 적정 주가에 잔여이익 모형, 역잔여이익, 로그 회계 회귀 추가 | 구현 중 |
+| [valuation.md](valuation.md) | 적정 주가에 잔여이익 모형, 역잔여이익, 로그 회계 회귀 추가 | c4ee56a |
+| [detail.md](detail.md) | 종목 상세 화면 배치 다시 짜기, 가치 범위 차트 | 구현 중 |
 | [thesis/MU.md](thesis/MU.md) | MU 투자 논리 원본 (앱 저장 형식으로 옮기기 전 문서) | 4c49637 |
 
 처음에 쓴 설계서, 검증 요청서, 후속 수정 문서(spec-*, verify-*, spec-fix-*)는 이 문서들로 합쳤다. 원본은 git 이력(4c49637 이후)에서 볼 수 있다.
