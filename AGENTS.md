@@ -15,6 +15,15 @@
 | 탄이 | 개발팀 | `team/roles/tani.md` | 코드 리뷰 |
 | 조니 | 개발팀 | `team/roles/jony.md` | 디자인 감수 |
 | 미트닉 | 개발팀 | `team/roles/mitnick.md` | 보안 |
+| 버핏 | 증권팀 | `team/roles/buffett.md` | 리서치 팀장 |
+| 그레이엄 | 증권팀 | `team/roles/graham.md` | 기업 분석 |
+| 린치 | 증권팀 | `team/roles/lynch.md` | 섹터 분석 |
+| 달리오 | 증권팀 | `team/roles/dalio.md` | 시장 분석 |
+| 다모다란 | 증권팀 | `team/roles/damodaran.md` | 밸류에이션 |
+| 멍거 | 증권팀 | `team/roles/munger.md` | 레드팀 |
+| 막스 | 증권팀 | `team/roles/marks.md` | 리스크 점검 |
+
+증권팀 역할을 맡으면 자기 역할 파일과 `team/securities.md`를 읽는다.
  
 맡은 역할을 자동 메모리나 이 파일에 저장하지 않는다. 다른 세션과 섞인다.
  
