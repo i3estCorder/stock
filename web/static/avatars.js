@@ -2,7 +2,7 @@
 //
 // 한 캐릭터는 16x16x16 격자에 들어간다. 앞에서 본 그림을 앞(z=0)에서 뒤(z=15)로 겹친 층으로 적는다.
 // 층 하나는 [앞 z, 뒤 z, 첫 줄의 y(맨 위가 0), 그림]이고, 나중에 적은 층이 앞서 적은 블록을 덮어쓴다.
-const BLUE = '#244cbb', TEAL = '#0f8a7a', AMBER = '#c27a12';
+const BLUE = '#244cbb', TEAL = '#0f8a7a', AMBER = '#c27a12', GREEN = '#3d8b27';
 const COLORS = { b: '#c6d2ea', s: '#8c9dc0', k: '#172640', w: '#ffffff', g: '#7d8ba3' };   // a는 직원별 포인트 색
 
 // 모두가 함께 쓰는 몸: 머리, 눈 두 개, 몸통, 팔, 발.
@@ -198,6 +198,123 @@ aaa.............
 ............kkk.
 ............k...
 ............kkk.`],
+  ] },
+  // 증권팀: 작게 보여도 알아보도록 소품을 개발팀보다 크게 만든다.
+  buffett: { name: '버핏', props: ['안경', '돈주머니'], color: GREEN, layers: [
+    [3, 3, 4, `
+...aaaa..aaaa...
+...a..aaaa..a...
+...a..a..a..a...
+...aaaa..aaaa...`],
+    [4, 8, 5, `
+...a........a...`],
+    [3, 5, 8, `
+...........kkk..
+...........kkk..
+..........aaaaa.
+.........aawwwaa
+.........aawawaa
+.........aawwwaa
+..........aaaaa.`],
+  ] },
+  graham: { name: '그레이엄', props: ['돋보기', '장부'], color: GREEN, layers: [
+    [3, 3, 7, `
+.kkkk...........
+kwwwwk..........
+kwwwwk..........
+kwwwwk..........
+kwwwwk..........
+.kkkk...........
+..aa............
+..aa............
+..aa............`],
+    [3, 4, 8, `
+.........aaaaaaa
+.........awwkwwa
+.........aggkgga
+.........awwkwwa
+.........aggkgga
+.........awwkwwa
+.........aaaaaaa`],
+  ] },
+  damodaran: { name: '다모다란', props: ['계산기', '막대그래프'], color: GREEN, layers: [
+    [3, 4, 7, `
+kkkkkkk.........
+kwwwwwk.........
+kwwwwwk.........
+kkkkkkk.........
+kakakak.........
+kkkkkkk.........
+kakakak.........
+kkkkkkk.........`],
+    [3, 4, 5, `
+..............aa
+..............aa
+..............aa
+...........aa.aa
+...........aa.aa
+...........aa.aa
+........aa.aa.aa
+........aa.aa.aa
+........aa.aa.aa
+........kkkkkkkk`],
+  ] },
+  lynch: { name: '린치', props: ['쇼핑백'], color: GREEN, layers: [
+    [3, 3, 6, `
+..........kkkk..
+..........k..k..`],
+    [3, 5, 8, `
+........aaaaaaaa
+........aaaaaaaa
+........aawaawaa
+........aawaawaa
+........aaawwaaa
+........aaaaaaaa
+........aaaaaaaa`],
+  ] },
+  dalio: { name: '달리오', props: ['톱니바퀴'], color: GREEN, layers: [
+    [3, 4, 7, `
+........a..a..a.
+.........aaaaa..
+........aaaaaaa.
+........aawwwaa.
+.......aaawwwaaa
+........aawwwaa.
+........aaaaaaa.
+.........aaaaa..
+........a..a..a.`],
+  ] },
+  munger: { name: '멍거', props: ['뒤집힌 삼각 표지판', 'X 표시'], color: GREEN, layers: [
+    [3, 3, 7, `
+.......aaaaaaaaa
+.......awwwwwwwa
+.......awwkwkwwa
+........awwkwwa.
+........awkwkwa.
+.........awwwa..
+..........awa...
+...........a....`],
+  ] },
+  marks: { name: '막스', props: ['방패', '경고 삼각형'], color: GREEN, layers: [
+    [3, 4, 7, `
+aaaaaaa.........
+aaaaaaa.........
+aaaaaaa.........
+awwwwwa.........
+aaaaaaa.........
+aaaaaaa.........
+.aaaaa..........
+..aaa...........
+...a............`],
+    [3, 3, 7, `
+...........kk...
+..........kwwk..
+..........kaak..
+.........kwaawk.
+.........kwaawk.
+........kwwwwwwk
+........kwwaawwk
+........kkkkkkkk`],
   ] },
 };
 

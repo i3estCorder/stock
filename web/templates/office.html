@@ -3,7 +3,7 @@
 {% block office_active %}aria-current="page"{% endblock %}
 {% block content %}
 {% macro show(item) %}{% for text, code in item %}{% if code %}<code>{{ text }}</code>{% else %}{{ text }}{% endif %}{% endfor %}{% endmacro %}
-<div class="page-heading"><div><h1>AI Office</h1><p>주식 분석앱을 함께 만드는 AI 직원을 팀별로 보여 줍니다. 오른쪽 위 표시는 각 직원이 쓰는 AI 모델과 effort로, 마지막 응답 때 값입니다(Antigravity는 마지막 설정 값).</p></div></div>
+<div class="page-heading"><div><h1>AI Office</h1><p>오른쪽 위 표시는 AI 모델과 effort이며 마지막 응답 때 값입니다(Antigravity는 마지막 설정 값).</p></div></div>
 {% for team, cards in teams.items() %}
 <section class="office-team">{% if team %}<h2>{{ team }} <small>{{ cards|length }}명</small></h2>{% endif %}
 <ul class="office-grid">
@@ -20,4 +20,4 @@
 </ul></section>
 {% endfor %}
 {% endblock %}
-{% block scripts %}<script type="module" src="/static/avatars.js?v=5"></script>{% endblock %}
+{% block scripts %}<script type="module" src="/static/avatars.js?v=8"></script>{% endblock %}

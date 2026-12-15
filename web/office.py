@@ -8,7 +8,8 @@ import team_status
 from web.stocks import NO_STORE, templates
 
 ROLES = Path(__file__).resolve().parents[1]/'team'/'roles'
-STAFF = ['elon', 'karpathy', 'jobs', 'sherlock', 'tani', 'jony', 'mitnick']
+STAFF = ['elon', 'karpathy', 'jobs', 'sherlock', 'tani', 'jony', 'mitnick',
+         'buffett', 'graham', 'damodaran', 'lynch', 'dalio', 'munger', 'marks']
 TITLE = re.compile(r'^# (\S+) \((.+)\)\s*$')
 TEAM = re.compile(r'^팀: *(\S.*?)\s*$')
 
@@ -62,7 +63,7 @@ def by_team(cards):
 @router.get('/office')
 def office_page(request: Request):
     status = team_status.team_status()
-    unknown = dict(reason='세션이 등록되지 않음')
+    unknown = dict(reason='실행 중인 세션이 없음')
     cards = [dict(key=key, profile=profile, model=status.get(profile['name'], unknown) if profile else None)
              for key, profile in ((key, read_profile(key)) for key in STAFF)]
     return templates.TemplateResponse(request=request, name='office.html', context=dict(teams=by_team(cards)), headers=NO_STORE)

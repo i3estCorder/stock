@@ -669,7 +669,7 @@ main:has(.stock-page) { max-width:1200px; margin:auto; }
   .range-track i,.range-band {transition:none}
 }
 .office-team+.office-team{margin-top:40px}
-.office-team>h2{margin:0 0 16px;font-size:20px}
+.office-team>h2{margin:0 0 16px;font-size:22px}
 .office-team>h2 small{margin-left:4px;color:var(--muted);font-size:14px;font-weight:400}
 .office-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
 .office-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:20px;min-width:0;overflow-wrap:anywhere}

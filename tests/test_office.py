@@ -40,18 +40,19 @@ class OfficeTests(unittest.TestCase):
         page = TestClient(app).get('/office')
         self.assertEqual(page.status_code, 200)
         self.assertIn('aria-current="page">AI Office', page.text)
-        self.assertEqual(page.text.count('class="office-card"'), 7)
-        self.assertEqual(page.text.count('class="office-less">접기<'), 7)
+        self.assertEqual(page.text.count('class="office-card"'), 14)
+        self.assertEqual(page.text.count('class="office-less">접기<'), 14)
         self.assertLess(page.text.index('>시장</a>'), page.text.index('>AI Office</a>'))
-        self.assertEqual(page.text.count('<section'), 1)
-        self.assertIn('<h2>개발팀 <small>7명</small></h2>', page.text)
+        self.assertEqual(page.text.count('<section'), 2)
+        self.assertLess(page.text.index('<h2>개발팀 <small>7명</small></h2>'), page.text.index('<h2>증권팀 <small>7명</small></h2>'))
+        self.assertLess(page.text.index('<h3>미트닉'), page.text.index('<h3>버핏'))
         self.assertLess(page.text.index('<h3>일론'), page.text.index('<h3>미트닉'))
 
     def test_page_with_missing_files(self):
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(office, 'ROLES', Path(tmp)):
             page = TestClient(app).get('/office')
         self.assertEqual(page.status_code, 200)
-        self.assertEqual(page.text.count('정보를 읽지 못했습니다'), 7)
+        self.assertEqual(page.text.count('정보를 읽지 못했습니다'), 14)
 
     def test_two_teams(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -71,8 +72,7 @@ class OfficeTests(unittest.TestCase):
             page = TestClient(app).get('/office').text
         self.assertIn('Claude Opus 5.5<small>effort low</small>', page)
         self.assertIn('effort 기본값 (시작 때 값)</small>', page)
-        self.assertIn('확인 불가<small>실행 중인 세션이 없음</small>', page)
-        self.assertEqual(page.count('확인 불가<small>세션이 등록되지 않음</small>'), 4)
+        self.assertEqual(page.count('확인 불가<small>실행 중인 세션이 없음</small>'), 12)
 
     def test_avatar_definitions(self):
         root = Path(__file__).resolve().parents[1]
