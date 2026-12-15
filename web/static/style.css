@@ -668,3 +668,19 @@ main:has(.stock-page) { max-width:1200px; margin:auto; }
   html:has(.stock-page) {scroll-behavior:auto}
   .range-track i,.range-band {transition:none}
 }
+.office-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.office-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:20px;min-width:0;overflow-wrap:anywhere}
+.office-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.office-head h2{margin:0;font-size:18px}
+.office-avatar{flex:none;width:44px;height:44px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:18px;font-weight:700}
+.office-ai{margin-left:auto;padding:2px 8px;border-radius:4px;background:var(--soft);color:var(--blue);font-size:12px;font-weight:600}
+.office-card h3{font-size:13px;color:var(--muted);margin:16px 0 4px}
+.office-card ul{margin:0;padding-left:18px;font-size:14px}
+@media(max-width:900px){.office-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.office-grid{grid-template-columns:minmax(0,1fr)}}
+.office-card{display:flex;flex-direction:column}
+.office-role{display:block;font-size:15px;font-weight:600;color:var(--ink)}
+.office-card code{font:13px ui-monospace,Menlo,monospace;background:#f0f2f6;padding:0 4px;border-radius:4px}
+.office-card details{margin-top:auto;padding-top:12px}
+.office-card summary{cursor:pointer;color:var(--blue);font-size:13px}
+.office-card details ul{margin-top:8px}
