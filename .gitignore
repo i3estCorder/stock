@@ -12,3 +12,6 @@ data/
 
 .obsidian/
 graphify-out/
+
+# team 세션 등록(실행 중에만 유효한 값)
+team/sessions.json
