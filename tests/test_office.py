@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from web import office
 from web.app import app
 
-GOOD = '# 가나 (개발)\n\n소개 문장이다.\n\n## 하는 일\n- 만든다\n- 고친다 `a.md`\n\n## 하지 않는 일\n- 배포\n'
+GOOD = '# 가나 (개발)\n팀: 개발팀\n\n소개 문장이다.\n\n## 하는 일\n- 만든다\n- 고친다 `a.md`\n\n## 하지 않는 일\n- 배포\n'
 
 
 class OfficeTests(unittest.TestCase):
@@ -25,14 +25,16 @@ class OfficeTests(unittest.TestCase):
             return office.read_profile('jobs', Path(tmp))
 
     def test_read(self):
-        self.assertEqual(self.read(GOOD), dict(name='가나', role='개발', does=[[('만든다', False)], [('고친다 ', False), ('a.md', True)]], avoids=[[('배포', False)]]))
+        self.assertEqual(self.read(GOOD), dict(name='가나', team='개발팀', role='개발', does=[[('만든다', False)], [('고친다 ', False), ('a.md', True)]], avoids=[[('배포', False)]]))
 
     def test_missing_or_bad_format(self):
         self.assertIsNone(self.read())
         self.assertIsNone(self.read('제목 없음\n\n## 하는 일\n- a\n'))
         self.assertIsNone(self.read('# 가나 (개발)\n\n## 하는 일\n- a\n'))
-        self.assertIsNone(self.read('# 가나 (개발)\n\n소개\n'))
-        self.assertIsNone(self.read('# 가나 (개발)\n\n소개\n\n## 하는 일\n- a\n'))
+        self.assertIsNone(self.read('# 가나 (개발)\n팀: 개발팀\n\n소개\n'))
+        self.assertIsNone(self.read(GOOD.replace('팀: 개발팀\n', '')))
+        self.assertIsNone(self.read(GOOD.replace('팀: 개발팀', '팀:')))
+        self.assertIsNone(self.read('# 가나 (개발)\n팀: 개발팀\n\n소개\n\n## 하는 일\n- a\n'))
 
     def test_page(self):
         page = TestClient(app).get('/office')
@@ -41,13 +43,27 @@ class OfficeTests(unittest.TestCase):
         self.assertEqual(page.text.count('class="office-card"'), 7)
         self.assertEqual(page.text.count('class="office-less">접기<'), 7)
         self.assertLess(page.text.index('>시장</a>'), page.text.index('>AI Office</a>'))
-        self.assertLess(page.text.index('<h2>일론'), page.text.index('<h2>미트닉'))
+        self.assertEqual(page.text.count('<section'), 1)
+        self.assertIn('<h2>개발팀 <small>7명</small></h2>', page.text)
+        self.assertLess(page.text.index('<h3>일론'), page.text.index('<h3>미트닉'))
 
     def test_page_with_missing_files(self):
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(office, 'ROLES', Path(tmp)):
             page = TestClient(app).get('/office')
         self.assertEqual(page.status_code, 200)
         self.assertEqual(page.text.count('정보를 읽지 못했습니다'), 7)
+
+    def test_two_teams(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for key, team in dict(a='개발팀', b='증권팀', d='개발팀').items():
+                (Path(tmp)/f'{key}.md').write_text(GOOD.replace('가나', key).replace('개발팀', team), encoding='utf-8')
+            with unittest.mock.patch.object(office, 'ROLES', Path(tmp)), unittest.mock.patch.object(office, 'STAFF', ['x', 'a', 'b', 'c', 'd']):
+                page = TestClient(app).get('/office').text
+        first, second = page.split('<section')[1:]
+        self.assertIn('<h2>개발팀 <small>3명</small></h2>', first)
+        self.assertIn('<h2>증권팀 <small>2명</small></h2>', second)
+        # 읽지 못한 x는 첫 팀에, c는 바로 앞 직원 b의 팀에 남는다.
+        self.assertEqual([[key for key in 'xabcd' if f'data-avatar="{key}"' in part] for part in (first, second)], [['x', 'a', 'd'], ['b', 'c']])
 
     def test_models(self):
         team = {'일론': dict(ai='Claude', model='Opus 5.5', effort='low', at_start=False), '셜록': dict(ai='Claude', model='Opus 5.5', effort='기본값', at_start=True), '잡스': dict(reason='실행 중인 세션이 없음')}

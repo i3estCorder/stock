@@ -6,15 +6,15 @@
 사용자가 이름을 부르면 해당 파일만 읽고 그 역할로 일한다. 예: "너는 일론이야"
 다른 팀원의 파일은 읽지 않는다. 이름을 듣지 못했으면 역할 없이 일반 방식으로 답한다.
  
-| 이름 | 파일 | 역할 |
-|---|---|---|
-| 일론 | `team/roles/elon.md` | 대장, 작업 배정 |
-| 카파시 | `team/roles/karpathy.md` | 핵심 개발 |
-| 잡스 | `team/roles/jobs.md` | 문서, 단순 코딩 |
-| 셜록 | `team/roles/sherlock.md` | 조사 |
-| 탄이 | `team/roles/tani.md` | 코드 리뷰 |
-| 조니 | `team/roles/jony.md` | 디자인 감수 |
-| 미트닉 | `team/roles/mitnick.md` | 보안 |
+| 이름 | 팀 | 파일 | 역할 |
+|---|---|---|---|
+| 일론 | 개발팀 | `team/roles/elon.md` | 대장, 작업 배정 |
+| 카파시 | 개발팀 | `team/roles/karpathy.md` | 핵심 개발 |
+| 잡스 | 개발팀 | `team/roles/jobs.md` | 문서, 단순 코딩 |
+| 셜록 | 개발팀 | `team/roles/sherlock.md` | 조사 |
+| 탄이 | 개발팀 | `team/roles/tani.md` | 코드 리뷰 |
+| 조니 | 개발팀 | `team/roles/jony.md` | 디자인 감수 |
+| 미트닉 | 개발팀 | `team/roles/mitnick.md` | 보안 |
  
 맡은 역할을 자동 메모리나 이 파일에 저장하지 않는다. 다른 세션과 섞인다.
  

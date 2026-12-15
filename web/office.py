@@ -10,6 +10,7 @@ from web.stocks import NO_STORE, templates
 ROLES = Path(__file__).resolve().parents[1]/'team'/'roles'
 STAFF = ['elon', 'karpathy', 'jobs', 'sherlock', 'tani', 'jony', 'mitnick']
 TITLE = re.compile(r'^# (\S+) \((.+)\)\s*$')
+TEAM = re.compile(r'^팀: *(\S.*?)\s*$')
 
 router = APIRouter()
 
@@ -40,16 +41,28 @@ def read_profile(key, folder=None):
     except (OSError, UnicodeError):
         return None
     title = TITLE.match(lines[0]) if lines else None
+    team = TEAM.match(lines[1]) if len(lines) > 1 else None
     does, avoids = section(lines, '하는 일'), section(lines, '하지 않는 일')
-    if not title or not does or not avoids:
+    if not title or not team or not does or not avoids:
         return None
-    return dict(name=title[1], role=title[2], does=does, avoids=avoids)
+    return dict(name=title[1], team=team[1], role=title[2], does=does, avoids=avoids)
+
+
+def by_team(cards):
+    """팀이 처음 나오는 순서로 묶는다. 읽지 못한 카드는 팀을 알 수 없어 목록에서 바로 앞 직원의 팀에 둔다."""
+    team = next((card['profile']['team'] for card in cards if card['profile']), '')
+    teams = {}
+    for card in cards:
+        if card['profile']:
+            team = card['profile']['team']
+        teams.setdefault(team, []).append(card)
+    return teams
 
 
 @router.get('/office')
 def office_page(request: Request):
-    team = team_status.team_status()
+    status = team_status.team_status()
     unknown = dict(reason='세션이 등록되지 않음')
-    cards = [dict(key=key, profile=profile, model=team.get(profile['name'], unknown) if profile else None)
+    cards = [dict(key=key, profile=profile, model=status.get(profile['name'], unknown) if profile else None)
              for key, profile in ((key, read_profile(key)) for key in STAFF)]
-    return templates.TemplateResponse(request=request, name='office.html', context=dict(cards=cards), headers=NO_STORE)
+    return templates.TemplateResponse(request=request, name='office.html', context=dict(teams=by_team(cards)), headers=NO_STORE)
