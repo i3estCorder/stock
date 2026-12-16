@@ -13,6 +13,7 @@ SESSIONS = Path(__file__).resolve().parents[1]/'team'/'sessions.json'
 CLAUDE = Path.home()/'.claude'/'projects'
 AI = {'claude': 'Claude', 'codex': 'Codex', 'agy': 'Antigravity'}
 KEEP_SECONDS = 30
+NO_SESSION = '실행 중인 세션이 없음'
 AGY_MODEL = re.compile(r'config_options\.go:\d+\] (?:Setting default model override|Switching model in session \S+ to): (.+?) \((\w+)\)')
 
 _lock = threading.Lock()
@@ -139,7 +140,7 @@ def read_team():
     team = {}
     for name, orca in sessions.items():
         if orca not in running:
-            team[name] = dict(reason='실행 중인 세션이 없음')
+            team[name] = dict(reason=NO_SESSION)
             continue
         try:
             team[name] = read_one(*running[orca])

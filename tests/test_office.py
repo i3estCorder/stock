@@ -25,7 +25,7 @@ class OfficeTests(unittest.TestCase):
             return office.read_profile('jobs', Path(tmp))
 
     def test_read(self):
-        self.assertEqual(self.read(GOOD), dict(name='가나', team='개발팀', role='개발', does=[[('만든다', False)], [('고친다 ', False), ('a.md', True)]], avoids=[[('배포', False)]]))
+        self.assertEqual(self.read(GOOD), dict(name='가나', team='개발팀', role='개발', on_call=False, does=[[('만든다', False)], [('고친다 ', False), ('a.md', True)]], avoids=[[('배포', False)]]))
 
     def test_missing_or_bad_format(self):
         self.assertIsNone(self.read())
@@ -72,7 +72,26 @@ class OfficeTests(unittest.TestCase):
             page = TestClient(app).get('/office').text
         self.assertIn('Claude Opus 5.5<small>effort low</small>', page)
         self.assertIn('effort 기본값 (시작 때 값)</small>', page)
-        self.assertEqual(page.count('확인 불가<small>실행 중인 세션이 없음</small>'), 12)
+        self.assertIn('확인 불가<small>실행 중인 세션이 없음</small>', page)
+
+    def test_no_session_label(self):
+        no_session, on_call = '확인 불가<small>실행 중인 세션이 없음</small>', '호출 대기<small>필요할 때 세션을 엽니다</small>'
+        closed, broken = dict(reason='실행 중인 세션이 없음'), dict(reason='세션 기록을 읽지 못함')
+        running = dict(ai='Claude', model='Opus 5.5', effort='high', at_start=False)
+        for line, status, expected in [
+            ('운영: 호출\n', {}, on_call),
+            ('운영: 호출\n', {'가나': closed}, on_call),
+            ('운영: 상시\n', {}, no_session),
+            ('', {}, no_session),
+            ('운영: 호출\n', {'가나': broken}, '확인 불가<small>세션 기록을 읽지 못함</small>'),
+            ('운영: 호출\n', {'가나': running}, 'Claude Opus 5.5<small>effort high</small>'),
+        ]:
+            with self.subTest(line=line, status=status), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp)/'a.md').write_text(GOOD.replace('팀: 개발팀\n', '팀: 개발팀\n'+line), encoding='utf-8')
+                with (unittest.mock.patch.object(office, 'ROLES', Path(tmp)), unittest.mock.patch.object(office, 'STAFF', ['a']),
+                      unittest.mock.patch.object(office.team_status, 'team_status', return_value=status)):
+                    page = TestClient(app).get('/office').text
+                self.assertIn(f'<span class="office-ai">{expected}</span>', page)
 
     def test_avatar_definitions(self):
         root = Path(__file__).resolve().parents[1]

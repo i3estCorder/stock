@@ -12,6 +12,7 @@ STAFF = ['elon', 'karpathy', 'jobs', 'sherlock', 'tani', 'jony', 'mitnick',
          'buffett', 'graham', 'damodaran', 'lynch', 'dalio', 'munger', 'marks']
 TITLE = re.compile(r'^# (\S+) \((.+)\)\s*$')
 TEAM = re.compile(r'^팀: *(\S.*?)\s*$')
+ON_CALL = re.compile(r'^운영: *호출\s*$')
 
 router = APIRouter()
 
@@ -43,10 +44,11 @@ def read_profile(key, folder=None):
         return None
     title = TITLE.match(lines[0]) if lines else None
     team = TEAM.match(lines[1]) if len(lines) > 1 else None
+    on_call = len(lines) > 2 and bool(ON_CALL.match(lines[2]))
     does, avoids = section(lines, '하는 일'), section(lines, '하지 않는 일')
     if not title or not team or not does or not avoids:
         return None
-    return dict(name=title[1], team=team[1], role=title[2], does=does, avoids=avoids)
+    return dict(name=title[1], team=team[1], role=title[2], on_call=on_call, does=does, avoids=avoids)
 
 
 def by_team(cards):
@@ -60,10 +62,17 @@ def by_team(cards):
     return teams
 
 
+def model_of(profile, status):
+    """카드에 보일 모델 정보. 호출형 직원은 세션이 없는 것이 정상이라 다른 문구를 쓴다."""
+    model = status.get(profile['name'], dict(reason=team_status.NO_SESSION))
+    if profile['on_call'] and model.get('reason') == team_status.NO_SESSION:
+        return dict(label='호출 대기', reason='필요할 때 세션을 엽니다')
+    return model
+
+
 @router.get('/office')
 def office_page(request: Request):
     status = team_status.team_status()
-    unknown = dict(reason='실행 중인 세션이 없음')
-    cards = [dict(key=key, profile=profile, model=status.get(profile['name'], unknown) if profile else None)
+    cards = [dict(key=key, profile=profile, model=model_of(profile, status) if profile else None)
              for key, profile in ((key, read_profile(key)) for key in STAFF)]
     return templates.TemplateResponse(request=request, name='office.html', context=dict(teams=by_team(cards)), headers=NO_STORE)

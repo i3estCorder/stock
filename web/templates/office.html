@@ -9,7 +9,7 @@
 <ul class="office-grid">
 {% for card in cards %}{% set p = card.profile %}
 <li class="office-card"><div class="office-head"><span class="office-avatar" data-avatar="{{ card.key }}" aria-hidden="true">{{ p.name[0] if p else '?' }}</span>
-<div><h3>{{ p.name if p else card.key }}</h3>{% if p %}<span class="office-role">{{ p.role }}</span>{% endif %}</div>{% if p %}<span class="office-ai">{% if card.model.model %}{{ card.model.ai }} {{ card.model.model }}<small>effort {{ card.model.effort }}{% if card.model.at_start %} (시작 때 값){% endif %}</small>{% else %}확인 불가<small>{{ card.model.reason }}</small>{% endif %}</span>{% endif %}</div>
+<div><h3>{{ p.name if p else card.key }}</h3>{% if p %}<span class="office-role">{{ p.role }}</span>{% endif %}</div>{% if p %}<span class="office-ai">{% if card.model.model %}{{ card.model.ai }} {{ card.model.model }}<small>effort {{ card.model.effort }}{% if card.model.at_start %} (시작 때 값){% endif %}</small>{% else %}{{ card.model.label or '확인 불가' }}<small>{{ card.model.reason }}</small>{% endif %}</span>{% endif %}</div>
 {% if p %}<ul>{% for item in p.does[:2] %}<li>{{ show(item) }}</li>{% endfor %}</ul>
 {% set more = p.does[2:] %}
 <details><summary><span class="office-more">더 보기: {% if more %}하는 일 {{ more|length }}개 더, {% endif %}하지 않는 일 {{ p.avoids|length }}개</span><span class="office-less">접기</span></summary>
