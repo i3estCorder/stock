@@ -30,16 +30,23 @@
 ## 프로젝트 정보
 확인한 내용만 적는다. 비어 있으면 추측하지 말고 코드에서 확인하거나 사용자에게 묻는다.
  
-- 목적: (미작성)
-- 기술 스택: (미작성)
-- 주요 폴더: (미작성)
-- 데이터 출처: (미작성)
+- 목적: 미국과 한국 주식의 시세, 재무, 적정 주가 참고, 투자 논리와 스크리너를 제공하는 개인용 웹앱이다.
+- 기술 스택: Python 가상환경 `.venv`에서 FastAPI와 uvicorn 서버, Jinja 템플릿, 바닐라 JavaScript를 사용한다. 의존성은 `requirements.txt`를 따른다.
+- 주요 폴더:
+  - `scripts/`: 데이터 수집과 재무, 지표, 가치 계산
+  - `web/`: FastAPI 라우트, Jinja 템플릿, 정적 JavaScript와 CSS
+  - `tests/`: Python unittest와 Python 테스트에서 실행하는 Node.js UI 테스트
+  - `md/`: 기능 설계 문서
+  - `team/`: 역할, 작업 지시, 조사 문서
+  - `data/`: 저장 데이터. Git에서 제외한다.
+  - `.cache/`: API와 계산 캐시. Git에서 제외한다.
+- 데이터 출처: Toss Securities Open API, SEC EDGAR Company Facts와 Submissions, 네이버 모바일 주식 API, OpenDART API, 위키백과(지수 구성과 섹터 분류), 위키데이터(SEC 등록 번호 연결), Stock Analysis(최근 상장과 발행 주식 수)를 사용한다. API 키는 `.env`에 둔다.
  
 ## 명령어
-- 설치: (미작성)
-- 실행: (미작성)
-- 테스트: (미작성)
-- 린트: (미작성)
+- 설치: `python3 -m venv .venv` 다음 `.venv/bin/pip install -r requirements.txt`를 실행한다.
+- 실행: `.venv/bin/python -m uvicorn web.app:app --host 127.0.0.1 --port 8000`. 자동 실행 관리: `.venv/bin/python scripts/server.py install`, `restart`, `status`.
+- 테스트: `.venv/bin/python -B -m unittest discover -s tests`. Python 테스트가 필요한 `tests/*.js`를 Node.js로 실행한다.
+- 린트: 설정 파일과 전용 린트 명령을 찾지 못했다. 별도 린트 도구는 없다.
  
 ## 작업 방식
 - 작업 지시와 결과는 `team/tasks/번호-이름.md`로 주고받는다.
