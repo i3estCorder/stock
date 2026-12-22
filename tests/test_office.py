@@ -25,7 +25,7 @@ class OfficeTests(unittest.TestCase):
             return office.read_profile('jobs', Path(tmp))
 
     def test_read(self):
-        self.assertEqual(self.read(GOOD), dict(name='가나', team='개발팀', role='개발', on_call=False, does=[[('만든다', False)], [('고친다 ', False), ('a.md', True)]], avoids=[[('배포', False)]]))
+        self.assertEqual(self.read(GOOD), dict(name='가나', team='개발팀', role='개발', on_call=None, does=[[('만든다', False)], [('고친다 ', False), ('a.md', True)]], avoids=[[('배포', False)]]))
 
     def test_missing_or_bad_format(self):
         self.assertIsNone(self.read())
@@ -80,6 +80,7 @@ class OfficeTests(unittest.TestCase):
         running = dict(ai='Claude', model='Opus 5.5', effort='high', at_start=False)
         for line, status, expected in [
             ('운영: 호출\n', {}, on_call),
+            ('운영: 봇\n', {}, '호출 대기<small>메시지를 받으면 일합니다</small>'),
             ('운영: 호출\n', {'가나': closed}, on_call),
             ('운영: 상시\n', {}, no_session),
             ('', {}, no_session),

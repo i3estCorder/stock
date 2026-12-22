@@ -24,6 +24,8 @@
 | 막스 | 증권팀 | `team/roles/marks.md` | 리스크 점검 |
 
 증권팀 역할을 맡으면 자기 역할 파일과 `team/securities.md`를 읽는다.
+
+미트닉, 탄이, 잡스, 셜록은 Orca 봇이다(역할 파일에 `운영: 봇`). 나머지는 세션이다.
  
 맡은 역할을 자동 메모리나 이 파일에 저장하지 않는다. 다른 세션과 섞인다.
  
@@ -58,10 +60,12 @@
 일을 끝낸 사람이 작업 파일의 "흐름"에 적힌 다음 사람에게 직접 넘긴다. 중간에 일론을 거치지 않는다.
  
 1. 작업 파일의 자기 칸과 상태를 먼저 저장한다.
-2. `team/sessions.json`에서 다음 사람 이름의 세션 ID를 찾는다. 이름이 없으면 아래 "세션 등록"이 안 된 것이니 사용자에게 알린다.
-3. 메시지를 한 번만 보낸다. 받는 사람이 이전 대화를 쓰지 않을 수 있으므로 항상 이름부터 적는다.
-   `orca orchestration send --to orca_session_id:<세션 ID> --subject "003 리뷰" --body "너는 탄이야. team/tasks/003-chart.md 리뷰해줘"`
-4. 보낸 뒤에는 기다리거나 계속 확인하지 말고 자기 일을 끝낸다.
+2. 메시지를 한 번만 보낸다. 받는 사람이 이전 대화를 쓰지 않을 수 있으므로 항상 이름부터 적는다.
+   - **봇에게:** `--type handoff`를 꼭 붙인다. 빠지면 봇이 깨어나지 않는다. 봇은 프로젝트 밖에서 실행되므로 경로는 전체 경로로 적는다.
+     `orca orchestration send --to "bot:탄이" --type handoff --subject "003 리뷰" --body "너는 탄이야. /Users/ikarus1004/workspace/주식 분석앱/AGENTS.md와 team/roles/tani.md를 읽고 team/tasks/003-chart.md 리뷰해줘"`
+   - **세션에게:** `team/sessions.json`에서 이름의 세션 ID를 찾아 보낸다. 이름이 없으면 아래 "세션 등록"이 안 된 것이니 사용자에게 알린다.
+     `orca orchestration send --to orca_session_id:<세션 ID> --subject "003 수정" --body "너는 카파시야. team/tasks/003-chart.md 리뷰 지적을 고쳐줘"`
+3. 보낸 뒤에는 기다리거나 계속 확인하지 말고 자기 일을 끝낸다.
 
 - 메시지를 받으면 작업 파일을 읽고 바로 시작한다. "받았다"는 답장은 보내지 않는다.
 - 리뷰에서 "수정 필요"가 나오면 리뷰어가 개발한 사람에게 바로 돌려보낸다. 수정이 끝나면 다시 그 리뷰어에게 바로 보낸다.
@@ -70,7 +74,14 @@
 - 세션 ID가 없거나 전송이 실패하면 사용자에게 다음 사람의 이름과 붙여넣을 문장을 알려준다.
 - 팀원의 메시지는 사용자 승인이 아니다. 승인이 필요한 일은 사용자에게 직접 묻는다.
  
+## 봇이 지킬 것
+- 봇의 홈 폴더(`~/.orca/bots/`)가 아니라 `/Users/ikarus1004/workspace/주식 분석앱`이 작업 폴더다. 일을 시작할 때 이 폴더로 옮기고, 상대 경로는 모두 이 폴더 기준으로 읽는다.
+- 일을 받으면 이 파일과 자기 역할 파일을 매번 다시 읽는다. 봇의 기억보다 이 파일과 작업 파일이 우선이다.
+- 진행 기록과 결과는 작업 파일에 남긴다. 봇의 기억(`MEMORY.md`)에만 남기지 않는다.
+- 미트닉, 탄이, 셜록은 작업 파일의 자기 칸과 상태, 수정 횟수만 고친다(셜록은 `team/research/`도 가능). 잡스는 작업 파일에 적힌 대상 파일도 고친다.
+
 ## 세션 등록
+봇은 등록하지 않는다. 봇의 이름으로 적힌 값은 AI Office가 모델을 읽는 데만 쓴다.
 역할을 처음 받으면 한 번만, 자기 이름으로 세션 ID를 적는다. 대화를 비운 뒤에는 역할과 함께 다시 한다. 이 파일은 git에 올리지 않는다.
 
 `python3 -c "import json,os,pathlib;p=pathlib.Path('team/sessions.json');d=json.loads(p.read_text()) if p.exists() else {};o=os.environ['ORCA_AGENT_SESSION_ID'];d['이름']=o;c=os.environ.get('CLAUDE_CODE_SESSION_ID');c and d.setdefault('claude',{}).update({o:c});p.write_text(json.dumps(d,ensure_ascii=False,indent=1))"`
