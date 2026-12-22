@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -68,6 +69,19 @@ class TeamStatusTests(unittest.TestCase):
                          dict(ai='Claude', model='Opus 5.5', effort='기본값', at_start=True))
         self.assertIn('reason', self.team('/bin/claude')['가'])
         self.assertIn('reason', self.team('/bin/agy', '/bin/agy')['가'])
+
+    def test_log_after_clear(self):
+        (self.tmp/'p').mkdir()
+        old, new = self.tmp/'p'/'old.jsonl', self.tmp/'p'/'new.jsonl'
+        old.write_text(answer('claude-opus-5-5'), encoding='utf-8')
+        new.write_text(answer('claude-sonnet-5-5', 'low'), encoding='utf-8')
+        ts.SESSIONS.write_text(json.dumps({'가': 'orca-1', 'claude': {'orca-1': 'new'}}), encoding='utf-8')
+        # 등록한 기록과 시작 인자의 기록 중 최근 것을 쓴다.
+        for old_time, new_time, model in ((1, 2, 'Sonnet 5.5'), (2, 1, 'Opus 5.5')):
+            os.utime(old, (old_time, old_time))
+            os.utime(new, (new_time, new_time))
+            team = self.team('/bin/claude --session-id old')
+            self.assertEqual((list(team), team['가']['model']), (['가'], model))
 
     def test_oldest_process_wins(self):
         def run(*args, check=False):

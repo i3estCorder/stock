@@ -73,9 +73,9 @@
 ## 세션 등록
 역할을 처음 받으면 한 번만, 자기 이름으로 세션 ID를 적는다. 대화를 비운 뒤에는 역할과 함께 다시 한다. 이 파일은 git에 올리지 않는다.
 
-`python3 -c "import json,os,pathlib;p=pathlib.Path('team/sessions.json');d=json.loads(p.read_text()) if p.exists() else {};d['이름']=os.environ['ORCA_AGENT_SESSION_ID'];p.write_text(json.dumps(d,ensure_ascii=False,indent=1))"`
+`python3 -c "import json,os,pathlib;p=pathlib.Path('team/sessions.json');d=json.loads(p.read_text()) if p.exists() else {};o=os.environ['ORCA_AGENT_SESSION_ID'];d['이름']=o;c=os.environ.get('CLAUDE_CODE_SESSION_ID');c and d.setdefault('claude',{}).update({o:c});p.write_text(json.dumps(d,ensure_ascii=False,indent=1))"`
 
-`이름`은 자기 이름(예: 탄이)으로 바꿔 쓴다. 세션 ID는 환경 변수 `ORCA_AGENT_SESSION_ID`에 있다.
+`이름`은 자기 이름(예: 탄이)으로 바꿔 쓴다. 세션 ID는 환경 변수 `ORCA_AGENT_SESSION_ID`에 있다. `claude` 항목은 AI Office가 대화를 비운 뒤의 기록을 찾는 데 쓰며, 메시지를 보낼 때는 쓰지 않는다.
 
 ## 이전 대화 다루기
 작업 파일의 "이전 대화" 칸을 따른다.

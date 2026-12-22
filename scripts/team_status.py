@@ -93,9 +93,15 @@ def label(model):
     return f"{found[1].title()} {found[2]}{'.'+found[3] if found[3] else ''}" if found else model
 
 
-def read_one(kind, pid, command):
+def claude_log(*sessions):
+    """세션 ID들의 기록 중 가장 최근 파일. /clear 뒤에는 시작 인자의 ID가 옛 기록을, 다시 시작한 뒤에는 등록한 ID가 옛 기록을 가리킬 수 있다."""
+    paths = [path for session in sessions if session for path in CLAUDE.glob(f'*/{session}.jsonl')]
+    return max(paths, key=lambda path: path.stat().st_mtime, default=None)
+
+
+def read_one(kind, pid, command, registered=None):
     if kind == 'claude':
-        path = next(CLAUDE.glob(f"*/{command['session']}.jsonl"), None) if command['session'] else None
+        path = claude_log(command['session'], registered)
         found = read_last(path, last_claude) if path else None
     else:
         path = open_log(pid, r'/rollout-[^/]*\.jsonl$' if kind == 'codex' else r'/log/acp-server-[^/]*\.log$')
@@ -129,8 +135,9 @@ def processes():
 def read_team():
     """직원 이름별 dict(ai, model, effort, at_start). 읽지 못한 직원은 dict(reason)."""
     try:
-        sessions = json.loads(SESSIONS.read_text(encoding='utf-8'))
-        sessions = {name: orca for name, orca in sessions.items() if isinstance(orca, str)}
+        saved = json.loads(SESSIONS.read_text(encoding='utf-8'))
+        claude = saved.get('claude') or {}      # Orca 세션 ID별 Claude 세션 ID
+        sessions = {name: orca for name, orca in saved.items() if isinstance(orca, str)}
     except (OSError, ValueError, AttributeError):
         return {}
     try:
@@ -143,7 +150,7 @@ def read_team():
             team[name] = dict(reason=NO_SESSION)
             continue
         try:
-            team[name] = read_one(*running[orca])
+            team[name] = read_one(*running[orca], claude.get(orca))
         except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
             team[name] = dict(reason='세션 기록을 읽지 못함')
     return team
