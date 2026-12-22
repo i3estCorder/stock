@@ -15,3 +15,6 @@ graphify-out/
 
 # team 세션 등록(실행 중에만 유효한 값)
 team/sessions.json
+
+# 조사와 분석 결과(관심종목이 드러날 수 있음)
+team/research/

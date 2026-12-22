@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}리서치{% endblock %}
+{% block research_active %}aria-current="page"{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>리서치</h1><p>증권팀이 조사한 결과입니다. 매수 추천이 아니라 판단에 쓸 자료입니다.</p></div></div>
+{% if studies %}<ul class="study-list">
+{% for study in studies %}<li><a href="/research/{{ study.slug }}">
+<time datetime="{{ study.date }}">{{ study.date }}</time>
+<div><h2>{{ study.title }}</h2><p>{{ study.request }}</p></div>
+<div class="study-state">{% if study.done %}<strong>{{ study.verdict or '완료' }}</strong>{% else %}<strong>{{ study.notes|selectattr('state','equalto','완료')|list|length }}/{{ study.notes|length }}명 완료</strong>{% endif %}
+<span>{% for n in study.notes if n.state == '작성 중' %}{{ n.name }}{{ ', ' if not loop.last }}{% if loop.last %} 작성 중{% endif %}{% endfor %}</span></div></a></li>
+{% endfor %}</ul>
+{% else %}<p class="study-empty">아직 분석이 없습니다. 버핏에게 "삼성전자로 빠른 점검 해줘"처럼 요청하면 결과가 여기에 올라옵니다.</p>{% endif %}
+{% endblock %}
+{% block sources %}숫자의 출처는 각 분석 안에 적혀 있습니다.{% endblock %}
