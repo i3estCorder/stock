@@ -74,9 +74,9 @@ def clean(value, schema):
     raise ValueError('Claude 결과가 투자 논리 형식에 맞지 않습니다.')
 
 
-def estimate(snapshot, symbol):
+def estimate(snapshot, symbol, summary=None, currency='USD'):
     try:
-        return fairvalue.estimate(snapshot, symbol)
+        return fairvalue.estimate(snapshot, symbol, summary, currency)
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -322,7 +322,7 @@ def peer_context(symbol):
 def generate(symbol, *, korean=False):
     summary = naver.load(symbol) if korean else fundamentals.load(symbol)
     snapshot = naver.industry_snapshot(symbol, summary)[0] if korean else screener.read()
-    value = estimate(snapshot, symbol)
+    value = estimate(snapshot, symbol, summary, 'KRW' if korean else 'USD')
     report = checkup.checks(summary, value)
     today = date.today().isoformat()
     public = {key: item for key, item in summary.items() if key != 'per_share_data'}

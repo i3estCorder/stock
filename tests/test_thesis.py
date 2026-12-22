@@ -251,6 +251,20 @@ class ThesisTests(unittest.TestCase):
         self.assertEqual(metrics['revenue_growth_1y']['total'], 5)
         self.assertNotIn('revenue_growth', metrics)
 
+    def test_generate_passes_financials_to_estimate(self):
+        self.mock_result(structured_output=sample())
+        with patch.object(thesis.fairvalue, 'estimate', return_value=None) as estimate:
+            thesis.generate('MU')
+            thesis.generate('005930', korean=True)
+        us, korea = [call.args for call in estimate.call_args_list]
+        self.assertTrue(us[2] and korea[2])
+        self.assertEqual((us[3], korea[3]), ('USD', 'KRW'))
+
+    def test_foreign_host_is_rejected(self):
+        for host, allowed in (('127.0.0.1:8000', True), ('localhost:8000', True), ('evil.example:8000', False)):
+            status = self.client.get('/api/screener/conditions', headers={'Host': host}).status_code
+            self.assertEqual(status != 400, allowed, host)
+
     def test_blank_catalyst_note_only(self):
         catalyst = dict(when='12월', event='실적 발표', note='  ')
         response = dict(sample(), catalysts=[catalyst])
