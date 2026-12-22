@@ -175,6 +175,11 @@ def sp500():
     return ticker_list('tickers_sp500.json', lambda: parse_index_ciks(download(SP500_URL, 'StockAnalysis/1.0').decode()))
 
 
+def company_ids():
+    """Saved ticker -> CIK mapping regardless of age, without downloading."""
+    return read_cache(CACHE/'tickers_sp500.json', None) or {}
+
+
 def parse_isins(html):
     parser = Tables()
     parser.feed(html)
@@ -243,7 +248,8 @@ def classifications():
         write_cache(path, dict(saved=dt.date.today().isoformat(), data=result))
         return result
     except (OSError, ValueError, KeyError, TypeError):
-        return {}
+        # Without sectors every saved sector condition would match the whole market.
+        return read_cache(path, None) or {}
 
 
 def wikidata_ciks(isin):

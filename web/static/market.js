@@ -56,7 +56,7 @@ const marketView = (() => {
     return { x, y: y + h, width, height: height - h };
   }
   function leaders(stocks, sector) {
-    return stocks.filter(stock => (stock.sector || '기타') === sector && finite(stock.market_cap) && stock.market_cap > 0)
+    return stocks.filter(stock => (stock.sector || '기타') === sector && finite(stock.market_cap) && stock.market_cap > 0 && !stock.duplicate)
       .sort((a,b) => b.market_cap - a.market_cap).slice(0,5);
   }
   return { leaders, SCALE, finite, percent, share, money, color, strong, treemap, luminance, contrast, DARK };
@@ -157,7 +157,7 @@ if (typeof document !== 'undefined' && document.getElementById('market-results')
     const area = $('market-heatmap'), width = area.clientWidth || 960, height = innerWidth <= 720 ? 420 : 560;
     area.style.height = height + 'px';
     const key = 'return_' + period, groups = new Map();
-    for (const stock of data.stocks) if (finite(stock.market_cap) && stock.market_cap > 0) {
+    for (const stock of data.stocks) if (finite(stock.market_cap) && stock.market_cap > 0 && !stock.duplicate) {
       const name = stock.sector || '기타'; if (!groups.has(name)) groups.set(name, []); groups.get(name).push(stock);
     }
     const nodes = [];
@@ -180,7 +180,11 @@ if (typeof document !== 'undefined' && document.getElementById('market-results')
     }
     area.replaceChildren(...nodes);
     area.setAttribute('aria-label', `${LABELS[period]} 수익률 히트맵, 종목 ${nodes.filter(node => node.tagName === 'A').length}개`);
-    $('heatmap-excluded').textContent = data.without_cap ? `시가총액을 계산하지 못한 ${data.without_cap}개 종목은 히트맵과 가중 수익률에서 빠집니다.` : '';
+    const duplicates = data.stocks.filter(stock => stock.duplicate).map(stock => stock.symbol);
+    $('heatmap-excluded').textContent = [
+      data.without_cap && `시가총액을 계산하지 못한 ${data.without_cap}개 종목은 히트맵과 가중 수익률에서 빠집니다.`,
+      duplicates.length && `같은 회사의 다른 주식(${duplicates.join(', ')})은 시가총액이 겹쳐 한 번만 셉니다.`,
+    ].filter(Boolean).join(' ');
     const scale = marketView.SCALE[period];
     $('heatmap-scale').replaceChildren(...[-1, -.5, 0, .5, 1].map(step => {
       const swatch = element('span', percent(step * scale, 0)); swatch.style.background = color(step * scale, period);

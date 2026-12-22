@@ -352,6 +352,7 @@
         loaded = updated !== null; updateSelects();
         const notes = [];
         if (data.without_financials.length) notes.push(`재무 자료가 없어 재무 조건에는 맞지 않는 종목: ${data.without_financials.join(', ')}.`);
+        if (data.listings_failed) notes.push('신규 상장주를 확인하지 못해 이번 결과에서 빠졌을 수 있습니다.');
         if (data.failed.length) notes.push(`재무 또는 현재가 수집 실패: ${data.failed.join(', ')}.`);
         if (data.price_failed?.length) notes.push(`일봉 수집 실패: ${data.price_failed.join(', ')}.`);
         document.getElementById('screener-excluded').textContent = notes.join(' '); document.getElementById('screener-results').hidden = false; show();

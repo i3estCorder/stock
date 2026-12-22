@@ -30,6 +30,9 @@ class ClassificationTests(unittest.TestCase):
                 if isinstance(failure,Exception):download.side_effect=failure
                 else:download.return_value=failure
                 self.assertEqual(m.classifications(),{})
+                old={'AAA':dict(sector='금융',industry=None)}
+                m.write_cache(Path(tmp)/'classifications.json',dict(saved='2026-01-01',data=old))
+                self.assertEqual(m.classifications(),old)
 
 
 if __name__=='__main__':unittest.main()

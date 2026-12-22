@@ -13,6 +13,20 @@ def candle(day, close=100):
 
 
 class Tests(unittest.TestCase):
+    def test_us_holidays(self):
+        day=dt.date
+        # NYSE published calendars.
+        self.assertEqual(m.us_holidays(2026),{day(2026,1,1),day(2026,1,19),day(2026,2,16),day(2026,4,3),day(2026,5,25),
+                         day(2026,6,19),day(2026,7,3),day(2026,9,7),day(2026,11,26),day(2026,12,25)})
+        self.assertEqual(m.us_holidays(2027),{day(2027,1,1),day(2027,1,18),day(2027,2,15),day(2027,3,26),day(2027,5,31),
+                         day(2027,6,18),day(2027,7,5),day(2027,9,6),day(2027,11,25),day(2027,12,24)})
+        self.assertEqual(len(m.us_holidays(2028)),9)
+        at=lambda *value:dt.datetime(*value,tzinfo=m.NEW_YORK)
+        self.assertEqual(m.last_session(at(2026,12,25,18)),day(2026,12,24))
+        self.assertEqual(m.last_session(at(2026,12,27,12)),day(2026,12,24))
+        self.assertEqual(m.last_session(at(2027,1,1,18)),day(2026,12,31))
+        self.assertEqual(m.last_session(at(2026,12,25,18),korean=True),day(2026,12,25))
+
     def test_request_hook_includes_retries(self):
         import io
         from urllib.error import HTTPError

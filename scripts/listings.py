@@ -1,5 +1,6 @@
 """Recent US IPOs and aggregate share counts missing from SEC companyfacts."""
 import datetime as dt
+from http.client import HTTPException
 import re
 import time
 import urllib.error
@@ -39,10 +40,15 @@ def recent(today):
     dates = sec.read_cache(path, 1)
     if dates is None:
         dates = {}
-        for year in (today.year, today.year-1):
-            dates.update(ipo_dates(page(f'/ipos/{year}/')))
-        if dates:
-            sec.write_cache(path, dict(saved=today.isoformat(), data=dates))
+        try:
+            for year in (today.year, today.year-1):
+                dates.update(ipo_dates(page(f'/ipos/{year}/')))
+            if dates:
+                sec.write_cache(path, dict(saved=today.isoformat(), data=dates))
+        except (OSError, HTTPException, ValueError):
+            dates = sec.read_cache(path, None)
+            if dates is None:
+                raise
     return {symbol: date for symbol, date in dates.items() if 0 <= (today-sec.day(date)).days <= 365}
 
 
@@ -66,11 +72,14 @@ def details(symbol, today):
     if data is None:
         try:
             data = parse_details(page('/stocks/'+sec.key(symbol).lower()+'/statistics/'), symbol)
-        except urllib.error.HTTPError as exc:
-            if exc.code != 404:
-                raise
-            return dict(cik=None, shares=None)
         except ValueError:
             return dict(cik=None, shares=None)
+        except (OSError, HTTPException) as exc:
+            if isinstance(exc, urllib.error.HTTPError) and exc.code == 404:
+                return dict(cik=None, shares=None)
+            stale = sec.read_cache(path, None)
+            if stale is None:
+                raise
+            return stale
         sec.write_cache(path, dict(saved=today.isoformat(), data=data))
     return data

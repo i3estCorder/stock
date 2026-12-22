@@ -62,7 +62,7 @@ const answer = {
     { sector: '에너지', count: 1, returns: { '1w': -.01, '1m': .03 }, rising: { '1m': 1 }, above_sma200: 1, near_high: 0, near_low: 0 },
     { sector: '기타', count: 1, returns: { '1w': null, '1m': null }, rising: {}, above_sma200: null, near_high: 0, near_low: 0 },
   ],
-  stocks: [stock('AAA', '정보기술', 3e12, -.12), stock('BBB', '정보기술', 1e11, .01), stock('CCC', '에너지', 5e11, .03), stock('DDD', '', null, .2)],
+  stocks: [stock('AAA', '정보기술', 3e12, -.12), stock('BBB', '정보기술', 1e11, .01), stock('CCC', '에너지', 5e11, .03), stock('DDD', '', null, .2), { ...stock('BBB.B', '정보기술', 9e10, .01), duplicate: true }],
 };
 function page(search, respond) {
   const ids = {}, calls = [], urls = [];
@@ -112,7 +112,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
   const tiles = all(ids['market-heatmap'], node => node.tagName === 'A');
   assert.deepEqual(tiles.map(tile => tile.href).sort(), ['/stocks/AAA', '/stocks/BBB', '/stocks/CCC']);
   assert.ok(tiles.every(tile => tile.title.includes('1개월')));
-  assert.match(ids['heatmap-excluded'].textContent, /1개 종목은 히트맵/);
+  assert.match(ids['heatmap-excluded'].textContent, /1개 종목은 히트맵.*BBB\.B/);
   assert.equal(ids['heatmap-scale'].children.length, 5);
   const aaa = tiles.find(tile => tile.href === '/stocks/AAA');
   assert.equal(aaa.style.background, view.color(-.12, '1m'));

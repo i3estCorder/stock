@@ -33,6 +33,13 @@ class ListingTests(unittest.TestCase):
                 self.assertEqual(m.listings.recent(today), {'NEW': today.isoformat()})
                 self.assertEqual(m.listings.details('NEW', today)['shares']['value'], 1234)
             self.assertEqual(page.call_count, 3)
+            # Expired copies are used when the site is down.
+            for path in Path(tmp).rglob('*.json'):
+                path.write_text(path.read_text().replace(today.isoformat(), str(today-dt.timedelta(days=2)), 1))
+            page.side_effect = OSError('offline')
+            self.assertEqual(len(m.listings.recent(today)), 1)
+            self.assertEqual(m.listings.details('NEW', today)['shares']['value'], 1234)
+            self.assertGreater(page.call_count, 3)
 
 
 class ScreenerTests(unittest.TestCase):
@@ -108,9 +115,10 @@ class ScreenerTests(unittest.TestCase):
         m.work()
         data = m.read()
         self.assertTrue(data['complete'])
+        self.assertTrue(data['listings_failed'])
         self.assertEqual([r['market_cap'] for r in data['stocks']], [200, 200, 300])
 
-    def test_partial_listing_failure_keeps_only_members(self):
+    def test_partial_listing_failure_keeps_other_listings(self):
         date = dt.date.today().isoformat()
         m.stock_search.catalog.return_value.append(dict(symbol='OTHER', name='Other'))
         m.listings.recent.return_value = dict(OUTSIDE=date, OTHER=date)
@@ -119,7 +127,34 @@ class ScreenerTests(unittest.TestCase):
         with patch.object(m.listings, 'details', side_effect=[details, OSError('offline')]) as lookup:
             m.work()
         self.assertEqual(lookup.call_count, 2)
-        self.assertEqual([r['symbol'] for r in m.read()['stocks']], ['AAA', 'BRK.B', 'NEW'])
+        data = m.read()
+        self.assertEqual([r['symbol'] for r in data['stocks']], ['AAA', 'BRK.B', 'NEW', 'OUTSIDE'])
+        self.assertEqual((data['failed'], data['listings_failed']), (['OTHER'], False))
+
+    def test_listing_without_reachable_financials_stays(self):
+        date = dt.date.today().isoformat()
+        m.listings.recent.return_value = dict(OUTSIDE=date)
+        self.loads['OUTSIDE'] = OSError('offline')
+        with patch.object(m.listings, 'details', return_value=dict(cik=123, shares=dict(value=10, end=date))):
+            m.work()
+        data = m.read()
+        self.assertEqual((data['stocks'][-1]['symbol'], data['stocks'][-1]['market_cap']), ('OUTSIDE', 200))
+        self.assertEqual(data['failed'], ['OUTSIDE'])
+        # Saved figures that cannot be calculated must not discard the listing either.
+        self.loads['OUTSIDE'] = dict(summary(), scores=None)
+        with patch.object(m.listings, 'details', return_value=dict(cik=123, shares=dict(value=10, end=date))):
+            m.work()
+        self.assertEqual((m.read()['stocks'][-1]['symbol'], m.read()['listings_failed']), ('OUTSIDE', False))
+
+    def test_failed_download_uses_saved_financials(self):
+        def load(symbol, days, cache_only=False, **kwargs):
+            if symbol == 'AAA' and not cache_only:
+                raise OSError('down')
+            return self.load(symbol, days)
+        with patch.object(m.fundamentals, 'load', side_effect=load):
+            m.work()
+        data = m.read()
+        self.assertEqual((data['stocks'][0]['symbol'], data['stocks'][0]['per'], data['failed']), ('AAA', 20, ['AAA']))
 
     def test_unavailable_and_foreign_currency_rows(self):
         self.loads['AAA']['currency'] = 'EUR'

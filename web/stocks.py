@@ -381,7 +381,7 @@ def market_page(request: Request):
 def market_api(index: str = ''):
     if index and index not in market.INDICES:
         raise HTTPException(400, '지수는 SP500 또는 NASDAQ100만 고를 수 있습니다.', headers=NO_STORE)
-    return JSONResponse(market.overview(screener.read(), index), headers=NO_STORE)
+    return JSONResponse(market.overview(screener.read(), index, fundamentals.company_ids()), headers=NO_STORE)
 
 
 @router.get('/compare')

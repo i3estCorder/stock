@@ -20,13 +20,38 @@ KST = ZoneInfo('Asia/Seoul')
 NEW_YORK = ZoneInfo('America/New_York')
 
 
+def us_holidays(year):
+    """Regular NYSE full-day closures.
+
+    shortcut: unscheduled closures (national days of mourning, storms) are not known, add their dates here if one matters."""
+    def nth(month, weekday, count):
+        first = dt.date(year, month, 1)
+        return first+dt.timedelta(days=(weekday-first.weekday()) % 7+7*(count-1))
+    def observed(date):
+        return date+dt.timedelta(days={5: -1, 6: 1}.get(date.weekday(), 0))
+    # Easter Sunday, anonymous Gregorian algorithm.
+    a, b, c = year % 19, year//100, year % 100
+    h = (19*a+b-b//4-(b-(b+8)//25+1)//3+15) % 30
+    k = (32+2*(b % 4)+2*(c//4)-h-c % 4) % 7
+    m = (a+11*h+22*k)//451
+    month, day = divmod(h+k-7*m+114, 31)
+    days = {nth(1, 0, 3), nth(2, 0, 3), dt.date(year, month, day+1)-dt.timedelta(days=2),
+            nth(6, 0, 1)-dt.timedelta(days=7), observed(dt.date(year, 6, 19)), observed(dt.date(year, 7, 4)),
+            nth(9, 0, 1), nth(11, 3, 4), observed(dt.date(year, 12, 25))}
+    new_year = dt.date(year, 1, 1)
+    # A Saturday New Year's Day is not moved to the last trading day of the old year.
+    if new_year.weekday() != 5:
+        days.add(observed(new_year))
+    return days
+
+
 def last_session(now=None, *, korean=False):
-    """Last weekday past the market's daily candle cutoff."""
+    """Last trading day past the market's daily candle cutoff; Korean holidays are not excluded."""
     zone = KST if korean else NEW_YORK
     cutoff = dt.time(16) if korean else dt.time(16, 30)
     now = (now or dt.datetime.now(zone)).astimezone(zone)
     date = now.date() if now.time() >= cutoff else now.date()-dt.timedelta(days=1)
-    while date.weekday() > 4:
+    while date.weekday() > 4 or (not korean and date in us_holidays(date.year)):
         date -= dt.timedelta(days=1)
     return date
 

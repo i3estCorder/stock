@@ -53,12 +53,19 @@ class MarketTests(unittest.TestCase):
         self.assertEqual([item['sector'] for item in data['sectors']], ['정보기술', '에너지', '기타'])
         self.assertEqual([item['key'] for item in data['periods']], ['1w', '1m', '3m', '6m', '1y'])
         self.assertNotIn('per', data['stocks'][0])
-        self.assertEqual(set(data['stocks'][0]), set(market.ROW_KEYS))
+        self.assertEqual(set(data['stocks'][0]), set(market.ROW_KEYS)|{'duplicate'})
         nasdaq = market.overview(SNAPSHOT, 'NASDAQ100')
         self.assertEqual([row['symbol'] for row in nasdaq['stocks']], ['B', 'D'])
         self.assertEqual(nasdaq['market']['returns']['1m'], -.10)
         blank = market.overview(None)
         self.assertEqual((blank['stocks'], blank['sectors'], blank['market']['count'], blank['complete']), ([], [], 0, False))
+
+    def test_share_classes_count_once(self):
+        rows = [stock('A.B', 'X', 90, .5), stock('A', 'X', 100, .1), stock('C', 'X', 100, .3)]
+        data = market.overview(dict(SNAPSHOT, stocks=rows), companies={'A': 1, 'A-B': 1})
+        self.assertEqual([row['duplicate'] for row in data['stocks']], [True, False, False])
+        self.assertEqual((data['market']['count'], data['market']['market_cap'], data['without_cap']), (3, 200, 0))
+        self.assertAlmostEqual(data['sectors'][0]['returns']['1m'], .2)
 
     def test_api(self):
         client = TestClient(app)

@@ -52,6 +52,8 @@ def run():
     text = (f"거래일 {data.get('requested_session') or '-'}, 종목 {len(data.get('stocks', []))}개, "
             f"재무 실패 {len(data.get('failed', []))}개, 일봉 실패 {len(data.get('price_failed', []))}개, "
             f"{time.monotonic()-started:.0f}초")
+    if data.get('listings_failed'):
+        text += ', 신규 상장주 확인 실패'
     path = history.session_path(data)
     if not error and path and path.is_file():
         text += f", 보관 {data['requested_session']}"

@@ -1,4 +1,5 @@
 """S&P 500 and Nasdaq 100 screening table, collected in the background and kept as one snapshot file."""
+import contextlib
 import datetime as dt
 from http.client import HTTPException
 import fcntl
@@ -74,6 +75,7 @@ FACTS_DAYS = 7
 BATCH = 200
 SEC_PAUSE = .15
 FAILURE_LIMIT = 10
+FETCH_ERRORS = (OSError, HTTPException, ValueError, KeyError, TypeError)
 LOCK = threading.Lock()
 STATE = dict(running=False, done=0, total=0, error=None, history_error=None, finished=None, stage=None, updated=None)
 SNAPSHOT_STAMP = None
@@ -244,15 +246,28 @@ def cover_cap(quote, info, cover):
                                    info.get('securityType') == 'STOCK')['market_cap']
 
 
-def new_listings(listed, members, rows, access, quotes, member_infos):
+def stored_summary(symbol):
+    """The last saved financials regardless of age, for when a new download fails."""
+    try:
+        return fundamentals.load(symbol, FACTS_DAYS, cache_only=True)
+    except FETCH_ERRORS:
+        return None
+
+
+def new_listings(listed, members, rows, access, quotes, member_infos, failed):
+    """Large recent listings outside the indices; symbols that could not be checked are added to `failed`."""
     today = dt.date.today()
     dates = listings.recent(today)
     # Some recent issuers omit the DEI taxonomy entirely, even on 10-Q filings.
     missing = [item for item in rows if item.get('financials_note') and item['market_cap'] is None
                and fundamentals.key(item['symbol']) in dates and item['price']]
     for item in missing[:listings.MAX_DETAILS]:
-        details = listings.details(item['symbol'], today)
         symbol = item['symbol']
+        try:
+            details = listings.details(symbol, today)
+        except FETCH_ERRORS:
+            failed.append(symbol)
+            continue
         item['market_cap'] = cover_cap(quotes.get(symbol, {}), member_infos.get(symbol, {}), details['shares'])
     threshold = min((item['market_cap'] for item in rows if item.get('market_cap') and item['market_cap'] > 0), default=None)
     if not threshold:
@@ -281,7 +296,12 @@ def new_listings(listed, members, rows, access, quotes, member_infos):
     additions = []
     for symbol in candidates[:limit]:
         stock, quote, info = stocks[symbol], prices[symbol], infos.get(symbol, {})
-        details = listings.details(symbol, today)
+        # One unreachable candidate must not discard the others.
+        try:
+            details = listings.details(symbol, today)
+        except FETCH_ERRORS:
+            failed.append(symbol)
+            continue
         count = fundamentals.recent_shares(details['shares'], today)
         price = finite(quote['lastPrice'])
         if info.get('securityType') == 'DEPOSITARY_RECEIPT':
@@ -292,6 +312,7 @@ def new_listings(listed, members, rows, access, quotes, member_infos):
             continue
         if count and price*count < threshold and estimates.get(symbol, 0) < threshold:
             continue
+        load_failed = False
         try:
             if not details['cik']:
                 raise fundamentals.Unavailable('SEC 등록 번호를 확인하지 못했습니다.')
@@ -301,10 +322,19 @@ def new_listings(listed, members, rows, access, quotes, member_infos):
         except fundamentals.Unavailable as exc:
             item = bare_row(stock, [], quote, str(exc))
             item['market_cap'] = cover_cap(quote, info, exc.cover)
+        except FETCH_ERRORS:
+            load_failed = True
+            item = bare_row(stock, [], quote, '재무 자료를 가져오지 못했습니다.')
+            # The calculation itself may be what failed, so it can fail again here.
+            with contextlib.suppress(*FETCH_ERRORS):
+                if summary := stored_summary(symbol):
+                    item = row(stock, [], summary, quote, info, sector=None)
         if item['market_cap'] is None and count:
             item['market_cap'] = price*count
         if item['market_cap'] is None or item['market_cap'] < threshold:
             continue
+        if load_failed:
+            failed.append(symbol)
         item.update(sector=None, industry=None)
         additions.append(item)
     return additions
@@ -330,10 +360,12 @@ def collect(progress):
         except fundamentals.Unavailable as exc:
             without_financials[stock['symbol']] = exc
             streak = 0
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except FETCH_ERRORS as exc:
             if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 429):
                 raise ValueError('SEC가 요청을 제한했습니다. 10분 뒤 다시 시도해 주세요.') from None
             failed.append(stock['symbol'])
+            if summary := stored_summary(stock['symbol']):
+                summaries[stock['symbol']] = summary
             streak += 1
             if streak >= FAILURE_LIMIT:
                 raise ValueError('SEC 재무 데이터를 계속 가져오지 못했습니다. 네트워크를 확인해 주세요.') from None
@@ -362,18 +394,21 @@ def collect(progress):
             item.update(sectors.get(fundamentals.key(symbol), dict(sector=None, industry=None)))
             rows.append(item)
         except (ValueError, KeyError, TypeError):
-            failed.append(symbol)
+            if symbol not in failed:
+                failed.append(symbol)
     if not rows:
         raise ValueError('수집한 종목이 없습니다. 잠시 후 다시 시도해 주세요.')
+    listings_failed = False
     try:
-        additions = new_listings(listed, members, rows, access, quotes, infos)
+        additions = new_listings(listed, members, rows, access, quotes, infos, failed)
         rows.extend(additions)
         without_financials.update({item['symbol']: item['financials_note'] for item in additions if item.get('financials_note')})
-    except (OSError, HTTPException, ValueError, KeyError, TypeError):
+    except FETCH_ERRORS:
         # Optional IPO data must never prevent publication of the index snapshot.
-        pass
+        listings_failed = True
     return dict(version=VERSION, updated=now().isoformat(), complete=False, stocks=rows,
-                without_financials=list(without_financials), failed=failed, price_failed=[])
+                without_financials=list(without_financials), failed=failed, price_failed=[],
+                listings_failed=listings_failed)
 
 
 def technical_path(symbol):
