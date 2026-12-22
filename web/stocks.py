@@ -832,6 +832,11 @@ def fundamentals_api(symbol: str):
             info = toss.request('/api/v1/stocks?'+urlencode(dict(symbols=stock['symbol'])), token=toss.token())['result'][0]
             value = fundamentals.valuation(summary, quote['price'], float(info['sharesOutstanding'] or 0), quote['currency'],
                                            info['securityType'] == 'STOCK')
+            try:
+                value = screener.listings.complete(value, stock['symbol'], summary, quote['price'], float(info['sharesOutstanding'] or 0),
+                                          quote['currency'], info['securityType'] == 'STOCK')
+            except screener.FETCH_ERRORS:
+                pass
         except (OSError, ValueError, KeyError, TypeError, IndexError):
             value = dict(market_cap=None, per=None, pbr=None, note='현재가나 주식 수를 가져오지 못해 배수를 계산하지 않았습니다.')
     public = {key: item for key, item in summary.items() if key != 'per_share_data'}

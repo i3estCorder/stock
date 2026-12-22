@@ -14,6 +14,7 @@ LOW, HIGH = -.5, 1.0  # implied growth search range
 FINANCIAL = '금융'
 # Revenue and free cash flow mean something else for banks and insurers.
 NOT_FOR_FINANCIAL = {'psr', 'fcf_yield'}
+CAP_ONLY = '실적과 주식 수의 기준이 다를 수 있어 시가총액만 쓰고 계산하지 않습니다.'
 PREFERRED = '우선주는 시가총액이 우선주만의 값이라 회사 전체 실적과 비교하지 않습니다.'
 OUTLIER = 5  # own multiple more than this many times off the sector median stays out of the summary range
 
@@ -113,6 +114,8 @@ def residual_income(row, summary, currency='USD', cost=.09, years=10):
     base = dict(price=None, cost=cost, years=years)
     if row.get('preferred'):
         return residual_missing(PREFERRED)
+    if row.get('cap_only'):
+        return residual_missing(CAP_ONLY)
     if summary.get('currency', currency) != currency:
         return residual_missing('재무 통화와 주가 통화가 달라 계산하지 않습니다.')
     equity = (summary.get('latest_equity') or {}).get('value')
@@ -221,7 +224,7 @@ def fit(rows, domestic=False):
     sample, sectors = {}, {}
     for row in rows:
         cap = row.get('market_cap')
-        if row.get('sector') in FINANCE or not peers.finite(cap) or cap <= 0 or not log_inputs(row):
+        if row.get('cap_only') or row.get('sector') in FINANCE or not peers.finite(cap) or cap <= 0 or not log_inputs(row):
             continue
         data = row['levels']
         equity, income, debt = data['equity'], data['net_income'], data.get('liabilities')
@@ -301,6 +304,8 @@ def regression(snapshot, row):
     if not any('levels' in item for item in rows):
         return dict(note='다음 수집 뒤에 계산합니다.')
     target = next((r for r in rows if r['symbol'] == row['symbol']), row)
+    if target.get('cap_only'):
+        return dict(note=CAP_ONLY)
     if not log_inputs(target):
         return dict(note='자본이 0 이하이거나 순이익이 없어 로그 회귀를 계산하지 않습니다.')
     scope, updated = snapshot.get('industry_code', 'US'), snapshot.get('updated')

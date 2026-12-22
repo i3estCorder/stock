@@ -194,6 +194,10 @@ def row(stock, indices, summary, quote, info, sector=None):
     years = [dict(year, **{name: finite(year.get(name)) for name in ('revenue', 'net_income')}) for year in summary['years']]
     value = fundamentals.valuation(summary, price, shares,
                                    quote['currency'], info['securityType'] == 'STOCK')
+    try:
+        value = listings.complete(value, stock['symbol'], summary, price, shares, quote['currency'], info['securityType'] == 'STOCK')
+    except FETCH_ERRORS:
+        pass  # The cap stays empty, as before the extra source.
     last = summary['years'][-1]
     scores = {item['name']: item['score'] for item in summary['scores']}
     ratio = lambda top, bottom: fundamentals.ratio(finite(top), finite(bottom))
@@ -212,6 +216,8 @@ def row(stock, indices, summary, quote, info, sector=None):
                 debt_ratio=ratio(last.get('liabilities'), last.get('equity')),
                 current_ratio=ratio(last.get('current_assets'), last.get('current_liabilities')),
                 growth=scores.get('growth'), profitability=scores.get('profitability'), stability=scores.get('stability'))
+    if value['market_cap'] is not None and not value['multiples']:
+        result['cap_only'] = True
     if sector in (None, '금융') and any(last.get(name) is None for name in ('current_assets', 'current_liabilities')):
         result['fcf_yield'] = None
     verified = fundamentals.per_share(summary, shares) if 'per_share_data' in summary else {}

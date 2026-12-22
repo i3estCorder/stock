@@ -42,12 +42,40 @@ class ListingTests(unittest.TestCase):
             self.assertGreater(page.call_count, 3)
 
 
+    def test_company_shares(self):
+        today = dt.date(2026, 12, 22)
+        def shares(symbol, listed, count, diluted=None, ordinary=True):
+            with patch.object(m.listings, 'details', return_value=dict(shares=dict(value=count, end='2026-12-22'))):
+                return m.listings.company_shares(symbol, listed, diluted, ordinary, today)
+        self.assertEqual(shares('V', 100, 102), 100)
+        self.assertIsNone(shares('V', 100, 110))
+        self.assertEqual((shares('BRK.B', 100, 150), shares('IBKR', 150, 40)), (150, 150))
+        self.assertEqual((shares('BRK.B', 100, 90), shares('IBKR', 40, 150)), (None, None))
+        self.assertEqual(shares('PDD', 100, 100, 410, False), 100)
+        self.assertIsNone(shares('PDD', 100, 100, 100, False))
+        self.assertIsNone(shares('TSM', 100, 100, 100, False))
+
+    def test_market_cap_only_row(self):
+        data = dict(summary(), diluted_shares=None)
+        quote, info = dict(lastPrice='20', currency='USD'), dict(sharesOutstanding='10', securityType='STOCK')
+        found = dict(cik=1, shares=dict(value=10, end=dt.date.today().isoformat()))
+        with patch.object(m.listings, 'details', return_value=found):
+            item = m.row(dict(symbol='V', name='V'), [], data, quote, info, '정보기술')
+        self.assertEqual((item['market_cap'], item['per'], item['psr'], item['cap_only']), (200, None, None, True))
+        self.assertIn('시가총액만', m.fairvalue.residual_income(item, data)['note'])
+        self.assertEqual(m.fairvalue.fit([item]).get('results', {}), {})
+        with patch.object(m.listings, 'details', side_effect=OSError('offline')):
+            item = m.row(dict(symbol='V', name='V'), [], data, quote, info, '정보기술')
+        self.assertIsNone(item['market_cap'])
+        self.assertNotIn('cap_only', item)
+
+
 class ScreenerTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         listed=[dict(symbol=s,name=s) for s in ('AAA','BRK.B','NEW','OUTSIDE')]
         self.loads={'AAA':summary(),'BRK.B':summary(),'NEW':m.fundamentals.Unavailable('없음')}
-        self.settings=[patch.object(m.listings,'recent',return_value={}),
+        self.settings=[patch.object(m.listings,'recent',return_value={}),patch.object(m.listings,'page',side_effect=OSError('offline')),
                        patch.object(m.history,'FOLDER',Path(self.tmp.name)/'history'),
                        patch.object(m,'SNAPSHOT',Path(self.tmp.name)/'screener.json'),
                        patch.object(m,'TECHNICAL_CACHE',Path(self.tmp.name)/'technicals'),

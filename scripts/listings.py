@@ -1,4 +1,4 @@
-"""Recent US IPOs and aggregate share counts missing from SEC companyfacts."""
+"""Recent US IPOs and whole-company share counts missing from SEC companyfacts."""
 import datetime as dt
 from http.client import HTTPException
 import re
@@ -10,6 +10,13 @@ import fundamentals as sec
 ROOT = 'https://stockanalysis.com'
 MAX_CANDIDATES = 400
 MAX_DETAILS = 24
+# One source counts a single share class here; this one covers the whole company.
+# BRK.B: Toss lists class B only. IBKR: Stock Analysis lists class A only, about a quarter of the business.
+WHOLE_COMPANY = {'BRK-B': 'statistics', 'IBKR': 'listed'}
+# Ordinary shares per receipt, so the receipt count can be checked against the SEC count.
+RECEIPTS = {'ARM': 1, 'ASML': 1, 'PDD': 4}
+CAP_NOTE = ('SEC 주식 수로 확인할 수 없어, 토스와 Stock Analysis의 발행 주식 수로 시가총액만 계산했습니다. '
+            '실적 기간의 주식 수와 다를 수 있어 배수는 계산하지 않습니다.')
 
 
 def page(path):
@@ -83,3 +90,30 @@ def details(symbol, today):
             return stale
         sec.write_cache(path, dict(saved=today.isoformat(), data=data))
     return data
+
+
+def company_shares(symbol, listed, diluted, ordinary, today):
+    """Whole-company share count confirmed by two sources, for stocks the SEC count cannot settle."""
+    name = sec.key(symbol)
+    if not listed or listed <= 0:
+        return None
+    if not ordinary:
+        ratio = RECEIPTS.get(name)
+        if not ratio or not diluted or not .9 <= diluted/ratio/listed <= 1.1:
+            return None
+    count = sec.recent_shares(details(symbol, today)['shares'], today)
+    if not count:
+        return None
+    if name in WHOLE_COMPANY:
+        # The whole company cannot be smaller than one of its classes.
+        whole, part = (count, listed) if WHOLE_COMPANY[name] == 'statistics' else (listed, count)
+        return whole if whole >= part else None
+    return listed if .95 <= listed/count <= 1.05 else None
+
+
+def complete(value, symbol, summary, price, listed, currency, ordinary, today=None):
+    """Fill only the market cap of a valuation that has none."""
+    if value['market_cap'] is not None or currency != 'USD' or not price or price <= 0:
+        return value
+    shares = company_shares(symbol, listed, summary.get('diluted_shares'), ordinary, today or dt.date.today())
+    return dict(value, market_cap=price*shares, per=None, pbr=None, multiples=False, note=CAP_NOTE) if shares else value
