@@ -15,9 +15,9 @@ assert.equal(view.dcfText(null), '');
 class Node { constructor(tag) { this.tagName = tag; this.children = []; this.className = ''; this.textContent = ''; this.dataset = {}; this.style={setProperty(){}}; }
   setAttribute() {}
   append(...n) { this.children.push(...n); } replaceChildren(...n) { this.children = n; } }
-function page(respond) {
+function page(respond, timers = []) {
   const ids = {};
-  const context = { quarterView:require('../web/static/quarters.js'), window:{addEventListener(){}}, document: { getElementById: id => ids[id] ??= new Node('div'), createElement: tag => new Node(tag) },
+  const context = { setTimeout: run => timers.push(run), quarterView:require('../web/static/quarters.js'), window:{addEventListener(name){ if (name === 'beforeprint') ids.listeners = (ids.listeners || 0) + 1; }}, document: { getElementById: id => ids[id] ??= new Node('div'), createElement: tag => new Node(tag) },
     encodeURIComponent, Number, Math, fetch: async () => respond() };
   ids['stock-page'] = new Node('div'); ids['stock-page'].dataset.symbol = 'NVDA';
   ids['value-body'] = new Node('div'); ids['value-body'].hidden = true;
@@ -117,5 +117,24 @@ const answer = { sector: '정보기술', session: '2026-12-11', price: 100, mess
   await settle();
   const caps = kr['value-rows'].children.at(-1).children;
   assert.deepEqual(caps.slice(1,3).map(cell => cell.textContent), ['1,049.4조원','973.5조원']);
+  // 수집 중에는 화면을 다시 만들지 않고, 끝나면 한 번 갱신하며 바꾼 가정을 유지한다.
+  const timers = [];
+  let reply = {...answer, pending:true};
+  const polled = page(() => ({ok:true, json:async () => reply}), timers);
+  await settle();
+  const before = polled['value-controls'].children[0], input = before.children[1].children[1];
+  input.value = 50;
+  input.oninput();
+  timers.shift()(); await settle();
+  assert.equal(polled['value-controls'].children[0], before);
+  reply = {...answer, pending:false};
+  timers.shift()(); await settle();
+  const after = polled['value-controls'].children[0];
+  assert.notEqual(after, before);
+  assert.equal(after.children[1].children[2].textContent, '50%');
+  assert.equal(timers.length, 0);
+  assert.equal(polled.listeners, 1);
+  after.children.at(-1).onclick();
+  assert.equal(after.children[1].children[2].textContent, '100%');
   console.log('fair value ui ok');
 })().catch(error => { console.error(error); process.exit(1); });

@@ -106,6 +106,8 @@ if (typeof document !== 'undefined' && document.getElementById('value-body')) ((
   const $ = id => document.getElementById(id);
   const element = (tag, text, className) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };
   const symbol = $('stock-page').dataset.symbol;
+  const changed = new Map();   // 자료를 다시 받아도 사용자가 바꾼 가정을 유지한다
+  let refresh = () => {}, shown = false;
   const currentPrice = data => Number($('stock-price').dataset.price) || data.price;
   function render(data, scope) {
     const korean = data.currency === 'KRW';
@@ -200,12 +202,13 @@ if (typeof document !== 'undefined' && document.getElementById('value-body')) ((
       input.type = 'range';
       input.id = 'assumption-' + inputs.length;
       label.htmlFor = input.id;
-      Object.assign(input, {min, max, step, value:initial});
+      input.changed = changed.has(name);
+      Object.assign(input, {min, max, step, value:input.changed ? changed.get(name) : initial});
       const row = element('div', undefined, 'assumption');
       row.append(label, input, output);
       panel.append(row);
       inputs.push({input, output, initial, unit});
-      input.oninput = () => { input.changed = true; update(); };
+      input.oninput = () => { input.changed = true; changed.set(name, input.value); update(); };
       return () => (input.changed ? Number(input.value) : initial) / (unit === '%' ? 100 : 1);
     }
     const factor = slider(scope + ' 배수', 50, 150, 5, 100);
@@ -254,19 +257,21 @@ if (typeof document !== 'undefined' && document.getElementById('value-body')) ((
       plot(adjusted, value, startGrowth, implied);
     }
     reset.onclick = () => {
+      changed.clear();
       inputs.forEach(({input, initial}) => { input.changed = false; input.value = initial; });
       update();
     };
+    refresh = update;
     update();
-    if (window.MutationObserver) new MutationObserver(() => update()).observe($('stock-price'), {attributes:true, attributeFilter:['data-price']});
-    window.addEventListener('beforeprint', () => update(true));
-    window.addEventListener('afterprint', () => update());
   }
   async function load() {
     try {
       const response = await fetch('/api/stocks/' + encodeURIComponent(symbol) + '/value', { cache: 'no-store' }), data = await response.json();
       if (!response.ok) throw new Error(data.detail || '적정 주가를 계산하지 못했습니다.');
-      if (data.pending) setTimeout(load, 5000);
+      if (data.pending) {
+        setTimeout(load, 5000);
+        if (shown) return;
+      }
       if (data.message) { $('value-status').textContent = [data.message, data.residual?.note].filter((s,i) => s && (!i || s !== data.message)).join(' '); return; }
       const korean = data.currency === 'KRW';
       const scope = korean ? '업종' : '섹터';
@@ -275,8 +280,12 @@ if (typeof document !== 'undefined' && document.getElementById('value-body')) ((
       $('value-regression').textContent = fairValue.regressionText(data.regression, korean && data.sector);
       $('value-dcf').textContent = dcfText(data.dcf);
       $('value-body').hidden = false;
+      shown = true;
     } catch (error) { $('value-status').textContent = error.message || '적정 주가를 계산하지 못했습니다.'; }
   }
+  if (window.MutationObserver) new MutationObserver(() => refresh()).observe($('stock-price'), {attributes:true, attributeFilter:['data-price']});
+  window.addEventListener('beforeprint', () => refresh(true));
+  window.addEventListener('afterprint', () => refresh());
   load();
 })();
 

@@ -126,7 +126,19 @@ class ModelTests(unittest.TestCase):
         self.assertIn('통화', f.residual_income(target, dict(summary, currency='KRW'))['note'])
         self.assertIsNone(f.residual_income(target, {})['price'])
         summary['quarters'] = [dict(end='2026-09-30', equity=510, parent_equity=480)]
-        self.assertEqual(f.residual_income(target, summary)['equity'], 480)
+        # 지배주주 순이익이 없으면 전체 자본과 전체 순이익을 짝짓는다.
+        model = f.residual_income(target, summary)
+        self.assertEqual((model['equity'], model['roe']), (510, 45/510))
+        summary['parent_income_ttm'] = dict(value=24)
+        model = f.residual_income(target, summary)
+        self.assertEqual((model['equity'], model['roe']), (480, .05))
+
+    def test_preferred(self):
+        target = row('005935', market_cap=1000, preferred=True, levels={}, psr=None, fcf_yield=None)
+        summary = dict(latest_equity=dict(value=500), net_income_ttm=dict(value=45))
+        result = f.estimate(dict(stocks=[target, row('005930', levels=dict(equity=1, net_income=1))]), '005935', summary)
+        notes = {item['key']: item['note'] for item in result['methods']}
+        self.assertEqual([result['residual']['note'], result['regression']['note'], result['dcf']['note'], notes['psr'], notes['fcf_yield']], [f.PREFERRED]*5)
 
     def test_browser_parity(self):
         models = [f.residual_income(row('A', market_cap=1200, payout_ratio=.27),

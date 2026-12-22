@@ -214,16 +214,18 @@ def summarize(data, dart_data=None):
     quarter_ends = {row['end'] for row in quarters}
     year_ends = {row['end'] for row in years}
     recent = quarters[-4:]
-    ttm = None
-    if len(recent) == 4 and len({r['source'] for r in recent}) == 1 and all(r.get('net_income') is not None for r in recent):
-        ends = [dt.date.fromisoformat(r['end']) for r in recent]
-        if all(70 <= (b-a).days <= 110 for a,b in zip(ends, ends[1:])):
-            ttm = dict(value=sum(r['net_income'] for r in recent), end=recent[-1]['end'])
+    ends = [dt.date.fromisoformat(r['end']) for r in recent]
+    whole_year = len(recent) == 4 and len({r['source'] for r in recent}) == 1 and all(
+        70 <= (b-a).days <= 110 for a, b in zip(ends, ends[1:]))
+
+    def trailing(key):
+        if whole_year and all(r.get(key) is not None for r in recent):
+            return dict(value=sum(r[key] for r in recent), end=recent[-1]['end'])
     source = 'DART' if dart_data else '네이버 증권'
     return dict(company=dart_data.get('company') or integration.get('company') or '', currency='KRW', source=source,
                 source_url=dart_data.get('source_url') or 'https://m.stock.naver.com/',
                 years=years, quarters=quarters, scores=fundamentals.score(years, reported_ratios=True) if years else [],
-                net_income_ttm=ttm, latest_equity=dart_data.get('latest_equity'), shares=dart_data.get('shares'),
+                net_income_ttm=trailing('net_income'), parent_income_ttm=trailing('parent_income'), latest_equity=dart_data.get('latest_equity'), shares=dart_data.get('shares'),
                 portal=integration, consensus=dict(years=[row for row in yearly_consensus if row['end'] not in year_ends],
                   quarters=[row for row in quarterly_consensus if row['end'] not in quarter_ends],
                   per=integration.get('consensus_per'), eps=integration.get('consensus_eps')))
@@ -338,9 +340,17 @@ def industry(code):
     return fundamentals.read_cache(path, None), pending
 
 
+def without_company_totals(row):
+    """우선주의 시가총액은 우선주만의 값이라, 회사 전체 금액과 나눈 비율과 회귀용 금액을 뺀다. 보통주 코드는 0으로 끝난다."""
+    if row['symbol'].endswith('0'):
+        return row
+    return dict(row, preferred=True, psr=None, fcf_yield=None, levels={})
+
+
 def industry_snapshot(symbol, summary):
     snapshot, pending = industry(summary['portal'].get('industry'))
     if snapshot:
+        snapshot = dict(snapshot, stocks=[without_company_totals(row) for row in snapshot['stocks']])
         if summary['source'] == 'DART':
             rows = []
             for row in snapshot['stocks']:
@@ -349,8 +359,8 @@ def industry_snapshot(symbol, summary):
                     continue
                 cached_cap = row.get('market_cap')
                 own = align_market_cap(summary, cached_cap)
-                rows.append(industry_row(dict(itemCode=symbol, closePrice=row['price'], marketValueRaw=cached_cap),
-                                         row['sector'], {}, own=own))
+                rows.append(without_company_totals(industry_row(
+                    dict(itemCode=symbol, closePrice=row['price'], marketValueRaw=cached_cap), row['sector'], {}, own=own)))
             snapshot = dict(snapshot, stocks=rows, regression_rows=snapshot['stocks'])
         if any(row['symbol'] == symbol for row in snapshot['stocks']):
             return snapshot, pending

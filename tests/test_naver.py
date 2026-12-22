@@ -97,6 +97,24 @@ class NaverTests(unittest.TestCase):
         self.assertEqual(row['dividend_yield'], .08)
         self.assertEqual(summary['portal'], dict(industry='278', market_cap=1000, per=10, pbr=2, dividend_yield=.04))
 
+    def test_preferred_rows_drop_company_totals(self):
+        row = dict(price=100, market_cap=500, sector='반도체', per=5, pbr=1, psr=2, fcf_yield=.1, levels=dict(net_income=20))
+        snapshot = dict(stocks=[dict(row, symbol=symbol) for symbol in ('005930', '005935', '00088K')])
+        for source in ('네이버 증권', 'DART'):
+            summary = dict(source=source, portal=dict(industry='278', market_cap=500, per=5, pbr=1), years=[dict(end='2025-12-31', revenue=100, net_income=20)])
+            with patch.object(naver, 'industry', return_value=(snapshot, False)), patch.object(naver, 'industry_return', return_value=None):
+                common, *preferred = naver.industry_snapshot('005935', summary)[0]['stocks']
+            self.assertEqual((common['psr'], common['levels']), (2, dict(net_income=20)))
+            for item in preferred:
+                self.assertEqual((item['psr'], item['fcf_yield'], item['levels'], item['per'], item['preferred']), (None, None, {}, 5, True))
+
+    def test_parent_income_ttm(self):
+        rows = [dict(end=end, net_income=10, parent_income=6) for end in ('2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30')]
+        self.assertEqual(naver.summarize({'finance/quarter': (rows, [])})['parent_income_ttm'], dict(value=24, end='2026-09-30'))
+        rows[0]['parent_income'] = None
+        summary = naver.summarize({'finance/quarter': (rows, [])})
+        self.assertEqual((summary['parent_income_ttm'], summary['net_income_ttm']['value']), (None, 40))
+
     def test_dart_industry_snapshot_keeps_existing_values_without_portal_cap(self):
         summary = dict(source='DART', portal=dict(industry='278', market_cap=None, per=10, pbr=2), years=[])
         snapshot = dict(stocks=[dict(symbol='005930', price=100, market_cap=500, sector='반도체')])

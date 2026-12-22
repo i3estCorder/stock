@@ -14,6 +14,7 @@ LOW, HIGH = -.5, 1.0  # implied growth search range
 FINANCIAL = '금융'
 # Revenue and free cash flow mean something else for banks and insurers.
 NOT_FOR_FINANCIAL = {'psr', 'fcf_yield'}
+PREFERRED = '우선주는 시가총액이 우선주만의 값이라 회사 전체 실적과 비교하지 않습니다.'
 OUTLIER = 5  # own multiple more than this many times off the sector median stays out of the summary range
 
 
@@ -49,6 +50,8 @@ def reverse_dcf(row):
     base = dict(market_cap=cap if peers.finite(cap) else None, discount=DISCOUNT, terminal=TERMINAL, years=YEARS, growth=None, cash=None)
     if row.get('sector') == FINANCIAL:
         return dict(base, note='금융사는 잉여현금흐름의 의미가 달라 계산하지 않습니다.')
+    if row.get('preferred'):
+        return dict(base, note=PREFERRED)
     if not (peers.finite(cap) and cap > 0 and peers.finite(yield_)):
         return dict(base, note='시가총액이나 잉여현금흐름이 없어 계산하지 않습니다.')
     cash = cap*yield_
@@ -88,6 +91,8 @@ def estimate(snapshot, symbol, summary=None, currency='USD'):
         item = dict(key=key, label=label, own=own if peers.finite(own) else None, median=median, price=None, note=None, summary=False)
         if row['sector'] == FINANCIAL and key in NOT_FOR_FINANCIAL:
             item['note'] = '금융사는 매출과 잉여현금흐름의 의미가 달라 계산하지 않습니다.'
+        elif row.get('preferred') and key in ('psr', 'fcf_yield'):
+            item['note'] = PREFERRED
         elif not usable(key, own):
             item['note'] = {'per': '적자이거나 값이 없어 계산하지 않습니다.', 'fcf_yield': '잉여현금흐름이 0 이하이거나 값이 없어 계산하지 않습니다.',
                             'pbr': '자본이 마이너스이거나 값이 없어 계산하지 않습니다.'}.get(key, '값이 없어 계산하지 않습니다.')
@@ -106,16 +111,22 @@ def estimate(snapshot, symbol, summary=None, currency='USD'):
 
 def residual_income(row, summary, currency='USD', cost=.09, years=10):
     base = dict(price=None, cost=cost, years=years)
+    if row.get('preferred'):
+        return residual_missing(PREFERRED)
     if summary.get('currency', currency) != currency:
         return residual_missing('재무 통화와 주가 통화가 달라 계산하지 않습니다.')
     equity = (summary.get('latest_equity') or {}).get('value')
+    income = (summary.get('net_income_ttm') or {}).get('value')
+    parent_income = (summary.get('parent_income_ttm') or {}).get('value')
     periods = summary.get('years', []) + summary.get('quarters', [])
     balances = [p for p in periods if peers.finite(p.get('equity')) or peers.finite(p.get('parent_equity'))]
     if balances:
         latest = max(balances, key=lambda p: p.get('end', ''))
         if equity is None or latest.get('end', '') >= (summary.get('latest_equity') or {}).get('end', ''):
-            equity = latest.get('parent_equity') if peers.finite(latest.get('parent_equity')) else latest.get('equity')
-    income = (summary.get('net_income_ttm') or {}).get('value')
+            equity = latest.get('equity')
+            # 자본과 순이익은 둘 다 지배주주 몫이거나 둘 다 전체여야 ROE가 맞는다.
+            if peers.finite(latest.get('parent_equity')) and peers.finite(parent_income):
+                equity, income = latest['parent_equity'], parent_income
     if peers.finite(equity) and equity <= 0:
         return residual_missing('자본이 0 이하라 계산하지 않습니다.')
     if not all(map(peers.finite, (income, equity))):
@@ -284,6 +295,8 @@ def fit(rows, domestic=False):
 def regression(snapshot, row):
     if row.get('sector') in FINANCE:
         return dict(note='금융 종목은 회계 회귀를 계산하지 않습니다.')
+    if row.get('preferred'):
+        return dict(note=PREFERRED)
     rows = snapshot.get('regression_rows', snapshot['stocks'])
     if not any('levels' in item for item in rows):
         return dict(note='다음 수집 뒤에 계산합니다.')
