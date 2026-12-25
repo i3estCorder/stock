@@ -179,6 +179,7 @@
       jump.onclick = () => {
         popup.hidden = true;
         const row = typeof target === 'function' ? target() : $(target);
+        window.openPanelOf?.(row);
         row.focus();
         row.scrollIntoView({block:'center',inline:'nearest'});
         row.classList.add('quarter-focus');

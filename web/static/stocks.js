@@ -188,6 +188,13 @@
     }
   }
   refreshLinks();
+  // The first eight events are shown (style.css) until the button is pressed.
+  const moreEvents = document.getElementById('catalyst-more');
+  function showMore() {
+    moreEvents.hidden = calendar.dataset.all === 'true' || events.length <= 8;
+    moreEvents.textContent = `일정 ${events.length}건 모두 보기`;
+  }
+  moreEvents.addEventListener('click', () => { calendar.dataset.all = 'true'; showMore(); });
   let calendarTimer, collecting;
   function pollCalendar(pending) {
     collecting = pending;
@@ -209,6 +216,7 @@
       status.textContent = pending ? '실적 발표일을 확인하는 중입니다.' : '';
       pollCalendar(pending);
       events = catalysts;
+      showMore();
       rows.forEach(fillDetail);
       calendar.replaceChildren();
       if (!catalysts.length) {
@@ -250,6 +258,7 @@
     cell(row, 'price').textContent = money(stock.price, stock.currency);
     percent(cell(row, 'change'), stock.change);
     const target = cell(row, 'target');
+    row.dataset.target = String(Boolean(stock.target));
     target.textContent = money(stock.target, stock.currency);
     stock.target_gap = stock.target && stock.price != null ? stock.price / stock.target - 1 : null;
     if (stock.target) {

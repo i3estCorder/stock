@@ -36,7 +36,8 @@
 <div class="settings-tabs" role="tablist" aria-label="설정 종류">{% for key, label in [('top','상단 지표'),('bottom','하단 지표'),('options','설정')] %}<button type="button" role="tab" id="tab-{{ key }}" data-settings-tab="{{ key }}" aria-controls="settings-{{ key }}" aria-selected="{{ 'true' if key == 'top' else 'false' }}"{% if key != 'top' %} tabindex="-1"{% endif %}>{{ label }}</button>{% endfor %}</div>
 {% for key in ['top','bottom','options'] %}<div role="tabpanel" id="settings-{{ key }}" aria-labelledby="tab-{{ key }}"{% if key != 'top' %} hidden{% endif %}></div>{% endfor %}
 </div></dialog></div><p class="muted">초기 계산에 필요한 봉이 부족한 구간은 지표를 표시하지 않습니다. 분봉은 한국 시간 기준입니다.</p>
-<div id="overheat"><h3>과열/침체 점검</h3>
+<div id="price-tabs" role="tablist" aria-label="가격 분석">{% for key, label in [('overheat','과열/침체 점검'),('moves','크게 움직인 날')] + ([] if korean else [('insiders','내부자 거래')]) %}<button type="button" role="tab" id="tab-{{ key }}" aria-controls="{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %}>{{ label }}</button>{% endfor %}</div>
+<div id="overheat" class="price-panel" role="tabpanel" aria-labelledby="tab-overheat"><h3>과열/침체 점검</h3>
 <p>최근 가격이 평소 범위에서 얼마나 벗어났는지 네 지표로 봅니다. 네 지표는 모두 최근 가격으로 계산해 함께 움직이는 경우가 많으므로 4/4가 독립된 근거 4개는 아닙니다.</p>
 <p id="overheat-status" class="muted" role="status">지표를 계산하는 중입니다.</p>
 <div id="overheat-now" hidden>
@@ -48,13 +49,13 @@
 </div>
 <details class="method-info"><summary>계산 방법</summary><p>차트와 같은 계산식에 기본 기간을 씁니다. 차트 설정을 바꿔도 이 값은 바뀌지 않습니다. 과거 비교는 최근 999거래일에서 네 지표가 모두 계산된 날만 봅니다. 같은 쪽 지표 수가 지금과 같거나 더 많던 날을 오래된 날부터 세고, 한 번 센 날부터 20거래일 안의 날은 다시 세지 않습니다. "평소"는 네 지표가 모두 계산된 모든 날입니다. 뒤 자료가 아직 없는 날은 빼므로 20일과 60일의 횟수가 다를 수 있습니다. 60거래일 수익률은 기간이 서로 겹칠 수 있습니다. 5회 미만이면 계산하지 않고, 10회 미만이면 "횟수 적음"을 붙입니다. 이 경계는 앱에서 정했습니다. 수익률은 토스 수정주가의 종가로 계산하며 배당은 들어 있지 않습니다. 과거 결과가 앞으로를 보장하지 않습니다.</p></details>
 </div>
-<div id="moves"><h3>크게 움직인 날</h3>
+<div id="moves" class="price-panel panel-off" role="tabpanel" aria-labelledby="tab-moves"><h3>크게 움직인 날</h3>
 <p>직전 60거래일보다 유난히 크게 오르거나 내린 날입니다. "이유 찾기"를 누르면 Claude가 뉴스와 공시를 찾아 정리합니다. AI가 찾은 설명이며 틀릴 수 있습니다.</p>
 <p id="moves-status" class="muted" role="status">급변일을 계산하는 중입니다.</p>
 <div class="table-scroll"><table class="matches-table moves-table" id="moves-table" hidden><caption class="sr-only">급변일과 이유</caption><thead><tr><th scope="col">날짜</th><th scope="col" class="number">등락률</th><th scope="col">이유</th></tr></thead><tbody id="moves-body"></tbody></table></div>
 <details class="method-info"><summary>고르는 기준</summary><p>완료된 일봉의 종가 등락률이 직전 60거래일 등락률 표준편차(그날 제외)의 2.5배 이상이고 3% 이상일 때 급변일로 봅니다. 최근 252거래일에서 찾아 최근 것부터 10개까지 보여 줍니다. 이 앱이 정한 기준입니다.{% if korean %} 국내 종목은 토스 일봉의 종가로 계산해 기사에 나온 등락률과 조금 다를 수 있습니다.{% endif %}</p></details>
 </div>
-{% if not korean %}<div id="insiders"><h3>내부자 장내 거래</h3>
+{% if not korean %}<div id="insiders" class="price-panel panel-off" role="tabpanel" aria-labelledby="tab-insiders"><h3>내부자 장내 거래</h3>
 <p>임원, 이사, 10% 이상 주주가 주식을 직접 사고판 기록입니다. 매도는 세금이나 분산 투자 때문일 수도 있어, 매도만으로 회사 전망을 짐작하기 어렵습니다.</p>
 <p id="insiders-status" class="muted" role="status">SEC 공시를 확인하는 중입니다.</p>
 <div id="insiders-summary" hidden>{% for kind, label in [('buy','매수'),('sell','매도')] %}<dl class="insider-total insider-{{ kind }}"><dt>{{ label }}</dt><dd><span>최근 3개월</span> <strong id="insiders-{{ kind }}-recent"></strong></dd><dd><span>최근 12개월</span> <strong id="insiders-{{ kind }}-year"></strong></dd></dl>{% endfor %}</div>
@@ -103,4 +104,4 @@
 {% endif %}
 {% endblock %}
 {% block sources %}{% if korean %}<span>가격은 토스증권 API, 재무는 <span id="domestic-footer-source">네이버 증권(비공식)</span>입니다.</span>{% else %}{{ super() }}{% endif %}{% endblock %}
-{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=62"></script><script src="/static/chart_registry.js?v=67"></script><script src="/static/chart_settings.js?v=62"></script><script src="/static/stock_chart.js?v=78"></script><script src="/static/quarters.js?v=5"></script><script src="/static/stock.js?v=68"></script><script src="/static/fields.js?v=2"></script><script src="/static/sector_rank.js?v=4"></script><script src="/static/fair_value.js?v=14"></script><script src="/static/valuation_history.js?v=2"></script><script src="/static/relations.js?v=2"></script><script src="/static/thesis.js?v=16"></script><script src="/static/overheat.js?v=4"></script><script src="/static/moves.js?v=3"></script>{% if not korean %}<script src="/static/insiders.js?v=2"></script>{% endif %}{% endif %}{% endblock %}
+{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=62"></script><script src="/static/chart_registry.js?v=67"></script><script src="/static/chart_settings.js?v=62"></script><script src="/static/panel_tabs.js?v=1"></script><script src="/static/stock_chart.js?v=79"></script><script src="/static/quarters.js?v=5"></script><script src="/static/stock.js?v=68"></script><script src="/static/fields.js?v=2"></script><script src="/static/sector_rank.js?v=4"></script><script src="/static/fair_value.js?v=14"></script><script src="/static/valuation_history.js?v=2"></script><script src="/static/relations.js?v=2"></script><script src="/static/thesis.js?v=16"></script><script src="/static/overheat.js?v=4"></script><script src="/static/moves.js?v=3"></script>{% if not korean %}<script src="/static/insiders.js?v=2"></script>{% endif %}{% endif %}{% endblock %}

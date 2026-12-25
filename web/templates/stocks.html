@@ -2,12 +2,12 @@
 {% block title %}종목 분석{% endblock %}
 {% block stocks_active %}aria-current="page"{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h1>어떤 종목이 궁금한가요?</h1><p>가격 흐름, 5년 실적, 요약 점수를 한 화면에서 확인합니다.</p></div></div>
+<div class="home-heading"><h1>어떤 종목이 궁금한가요?</h1>
 <div class="stock-finder">
-<label class="field-label" for="finder-query">미국 및 국내 주식, ADR 검색</label>
+<label class="sr-only" for="finder-query">미국 및 국내 주식, ADR 검색</label>
 <div class="stock-search"><input type="search" id="finder-query" placeholder="종목명 또는 티커 (예: 애플, AAPL)" autocomplete="off"><ul id="finder-options" class="finder-options" hidden></ul></div>
 <p id="finder-status" class="field-hint" role="status"></p>
-</div>
+</div></div>
 <section aria-labelledby="watchlist-title"><div class="watch-heading"><h2 id="watchlist-title">관심종목</h2>
 <a id="watch-compare" href="/compare?symbols={{ compare_symbols|join(',') }}" {% if not compare_symbols %}hidden{% endif %}>비교하기</a></div>
 <p class="field-hint" id="watch-compare-notice" {% if not domestic %}hidden{% endif %}>국내 종목은 종목 비교에서 제외됩니다.</p>
@@ -50,7 +50,8 @@
 </tr>{% endfor %}</tbody></table></div>
 {% else %}<p>확인된 일정이 없습니다. 미국 종목의 실적 발표일은 자동으로 표시하고, 국내 종목과 그 밖의 일정은 투자 논리를 쓰면 여기에 모입니다.</p>{% endif %}
 </div>
+<button type="button" class="secondary" id="catalyst-more"{% if catalysts|length <= 8 %} hidden{% endif %}>일정 {{ catalysts|length }}건 모두 보기</button>
 </section>
-<section class="stock-section" aria-labelledby="links-title"><h2 id="links-title">관심종목 연결</h2><div id="watch-links"></div></section>
+<section class="stock-section"><details id="links-section"><summary><h2 id="links-title">관심종목 연결</h2><span class="muted">투자 논리에서 서로 언급한 종목</span></summary><div id="watch-links"></div></details></section>
 {% endblock %}
-{% block scripts %}<script src="/static/relations.js?v=2"></script><script src="/static/stocks.js?v=18"></script>{% endblock %}
+{% block scripts %}<script src="/static/relations.js?v=2"></script><script src="/static/stocks.js?v=19"></script>{% endblock %}

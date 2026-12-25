@@ -13,6 +13,9 @@ def candles(count):
 
 
 class IndicatorTests(unittest.TestCase):
+    def test_price_panels(self):
+        subprocess.run(['node','tests/panel_tabs_ui.js'],cwd=Path(__file__).resolve().parents[1],check=True)
+
     def test_overheat_card(self):
         subprocess.run(['node','tests/overheat_ui.js'],cwd=Path(__file__).resolve().parents[1],check=True)
 
