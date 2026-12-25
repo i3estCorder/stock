@@ -25,6 +25,7 @@ import peers
 import fairvalue
 import checkup
 import thesis
+import moves
 import valuation_history
 import candles
 import naver
@@ -892,9 +893,40 @@ def write_thesis_api(symbol: str, request: Request):
     active = thesis.start_with_conflict(symbol, korean=True) if korean else thesis.start_with_conflict(symbol)
     if active is not None:
         message = ('이미 작성하고 있습니다.' if active == symbol else
+                   f'급변일 이유({active})를 찾고 있습니다. 끝난 뒤 다시 눌러 주세요.' if ' ' in active else
                    f'다른 종목({active})을 작성하고 있습니다. 끝난 뒤 다시 눌러 주세요.')
         raise HTTPException(409, message, headers=NO_STORE)
     return JSONResponse(dict(thesis.status(symbol, latest), basis_symbol=symbol, basis_name=stock.get('name', symbol)), status_code=202, headers=NO_STORE)
+
+
+def stock_moves(symbol):
+    stock = find(symbol)
+    try:
+        return stock, *moves.load(stock['symbol'], is_korean(stock))
+    except (OSError, ValueError, KeyError, TypeError):
+        raise HTTPException(503, '가격 자료를 가져오지 못해 급변일을 계산하지 못했습니다.', headers=NO_STORE) from None
+
+
+@router.get('/api/stocks/{symbol}/moves')
+def moves_api(symbol: str):
+    stock, found, session = stock_moves(symbol)
+    return JSONResponse(dict(moves.report(stock['symbol'], found), session=session), headers=NO_STORE)
+
+
+@router.post('/api/stocks/{symbol}/moves/{day}')
+def explain_move_api(symbol: str, day: str, request: Request):
+    same_origin(request)
+    stock, found, session = stock_moves(symbol)
+    move = next((item for item in found if item['date'] == day), None)
+    if move is None:
+        raise HTTPException(400, '이 날짜는 급변일이 아닙니다.', headers=NO_STORE)
+    active = moves.start(stock, day, move['change'])
+    if active is not None:
+        message = ('이미 찾고 있습니다.' if active == moves.job(stock['symbol'], day) else
+                   f'다른 급변일 이유({active})를 찾고 있습니다. 끝난 뒤 다시 눌러 주세요.' if ' ' in active else
+                   f'투자 논리({active})를 작성하고 있습니다. 끝난 뒤 다시 눌러 주세요.')
+        raise HTTPException(409, message, headers=NO_STORE)
+    return JSONResponse(dict(moves.report(stock['symbol'], found), session=session), status_code=202, headers=NO_STORE)
 
 
 def listed_info(symbol):

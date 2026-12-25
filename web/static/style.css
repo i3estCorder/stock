@@ -557,6 +557,31 @@ html{scroll-padding-top:68px}
 #filing-info { position:absolute; z-index:6; inset:12px 12px auto auto; width:min(325px,90%); padding:12px; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:8px; }
 .filing-line {position:absolute; inset-block:0; border-left:2px dashed var(--blue)}
 .quarter-focus>* ,th.quarter-focus {background:var(--soft)}
+.market-chart .move-button { color:var(--ink); }
+#moves { margin-top:28px; }
+.moves-table { white-space:normal; }
+.moves-table :is(th.plain,td) { vertical-align:top; }
+.moves-table tbody th { white-space:nowrap; }
+.moves-table .up { color:#f04452; }
+.moves-table .down { color:#3182f6; }
+.moves-table td.move-reason { width:100%; overflow-wrap:anywhere; }
+.move-reason p { margin:4px 0; }
+.move-reason ul { margin:4px 0; padding-left:18px; }
+.move-reason small { color:var(--muted); }
+.move-reason button { display:block; margin-top:4px; padding:4px 10px; font-size:12px; }
+.move-plain>:is(th.plain,td) { vertical-align:middle; }
+.move-plain .move-reason button { margin-top:0; }
+@media(max-width:620px) {
+  .moves-table, .moves-table tbody { display:block; }
+  .moves-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .moves-table tbody tr { display:grid; grid-template-columns:auto auto minmax(0,1fr); gap:2px 10px; align-items:baseline; padding:10px 12px; border-bottom:1px solid var(--line); }
+  .moves-table tbody tr:last-child { border-bottom:0; }
+  .moves-table tbody :is(td,th.plain) { width:auto; padding:0; border:0; }
+  .moves-table td.move-reason { grid-column:1/-1; }
+  .moves-table tr.move-plain { align-items:center; }
+  .moves-table .move-plain td.move-reason { grid-column:3; justify-self:end; }
+}
+@media print { .move-reason button {display:none} }
 @media print { #filing-info,#filing-marks,.market-chart #next-event,.filing-line {display:none} }
 #quick-open {margin-left:auto; white-space:nowrap; padding:6px 10px}
 #quick-hint {color:var(--muted); margin-left:5px}

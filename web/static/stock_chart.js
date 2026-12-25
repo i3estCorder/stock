@@ -74,13 +74,22 @@
   }
   function extremeTop(tag, markers) {
     let top = tag.top;
-    for (const mark of markers) {
+    // From the lowest marker up, so a tag moved above one marker also clears those stacked on it.
+    for (const mark of [...markers].sort((a, b) => b.top - a.top)) {
       if (tag.left < mark.right && tag.right > mark.left &&
-          tag.top < mark.bottom && tag.bottom + 6 > mark.top) {
+          top < mark.bottom && top + tag.height + 6 > mark.top) {
         top = Math.min(top, mark.top - tag.height - 6);
       }
     }
     return top;
+  }
+  // The first of these left edges where the tag clears the markers within one row of buttons, so its arrow stays by the price.
+  function extremeSpot(tag, lefts, markers) {
+    for (const left of lefts) {
+      const top = Math.max(0, extremeTop({...tag, left, right:left+tag.width, bottom:tag.top+tag.height}, markers));
+      if (tag.top - top <= 26) return {left, top};
+    }
+    return null;
   }
   function filingIndex(points, filed) {
     if (!filed || !points.length || filed < points[0].time) return -1;
@@ -90,7 +99,7 @@
   const cash = (value, close=value, korean=false) => korean ? Math.round(value).toLocaleString('ko-KR')+'원' : '$'+value.toFixed(precision(close));
   const signed = v => (v > 0 ? '+' : '') + v.toFixed(1)+'%';
   const extremeText = (v, close, time, interval, korean=false) => cash(v,close,korean)+' ('+signed((close/v-1)*100)+', '+dateLabel(time,interval)+')';
-  if (typeof module !== 'undefined') { module.exports = {extremeTop, filingIndex, histogramColor, extremeText, volumeLabel, dateLabel, cash, settings, futureTimes, countdownText}; return; }
+  if (typeof module !== 'undefined') { module.exports = {extremeTop, extremeSpot, filingIndex, histogramColor, extremeText, volumeLabel, dateLabel, cash, settings, futureTimes, countdownText}; return; }
   window.openStockChart = symbol => {
     const L = LightweightCharts, $ = id => document.getElementById(id);
     const host = $('market-plot'), labels = $('plot-labels'), status = $('chart-message');
@@ -144,9 +153,9 @@
       const captions = labels.cloneNode(true);
       captions.removeAttribute('id');
       captions.classList.add('print-labels');
-      for (const {button} of reports) {
+      for (const {button} of [...reports, ...moves]) {
         if (button.hidden) continue;
-        const mark = node('span', button.textContent, 'filing-button');
+        const mark = node('span', button.textContent, button.className);
         mark.style.cssText = button.style.cssText;
         captions.append(mark);
       }
@@ -158,7 +167,42 @@
       printSnapshot = snapshot;
     }
     const marks = $('filing-marks'), popup = $('filing-info');
-    let reports = [], highlighted, opener;
+    let reports = [], moves = [], highlighted, opener;
+    function openPopup(button, title, text, action, target) {
+      opener = button;
+      const jump = node('button', action);
+      jump.onclick = () => {
+        popup.hidden = true;
+        const row = $(target);
+        row.focus();
+        row.scrollIntoView({block:'center',inline:'nearest'});
+        row.classList.add('quarter-focus');
+        setTimeout(() => row.classList.remove('quarter-focus'), 1600);
+      };
+      popup.replaceChildren(node('strong', title), node('p', text), jump);
+      popup.hidden = false;
+      jump.focus({preventScroll:true});
+    }
+    function addMark(text, label, name, open) {
+      const button = node('button', text, name);
+      button.type = 'button';
+      button.setAttribute('aria-label', label);
+      button.onclick = () => open(button);
+      button.hidden = true;
+      marks.append(button);
+      return button;
+    }
+    window.setMoveData = data => {
+      if (moves.some(move => move.button === opener)) popup.hidden = true;
+      for (const move of moves) move.button.remove();
+      // Oldest first, for the placement from left to right.
+      moves = [...data].reverse().map(move => {
+        const change = signed(move.change*100), title = move.date + ' ' + change;
+        return {...move, button:addMark(change, title + ' 급변일', 'filing-button move-button', button =>
+          openPopup(button, title, move.text || '아직 찾은 이유가 없습니다.', move.text ? '목록에서 자세히 보기' : '목록에서 이유 찾기', 'move-' + move.date))};
+      });
+      overlay();
+    };
     window.setFilingData = data => {
       const yearEnd = data.years?.at(-1)?.end;
       reports = data.quarters.filter(q => q.filed).map(q => {
@@ -174,29 +218,10 @@
           detail:'매출 ' + amount + ', 전 분기 대비 ' + change + ', 영업이익률 ' + margin};
       });
       if (more && !busy && !delay && points.length < wanted()) schedule(0, true);
-      marks.replaceChildren();
+      marks.replaceChildren(...moves.map(move => move.button));
       for (const q of reports) {
-        const button = node('button', '실적', 'filing-button');
-        button.type = 'button';
-        button.setAttribute('aria-label', q.title);
-        button.onclick = () => {
-          opener = button;
-          const jump = node('button', '분기 실적 표에서 보기');
-          jump.onclick = () => {
-            popup.hidden = true;
-            const row = $('quarter-' + q.end);
-            row.focus();
-            row.scrollIntoView({block:'center',inline:'nearest'});
-            row.classList.add('quarter-focus');
-            setTimeout(() => row.classList.remove('quarter-focus'), 1600);
-          };
-          popup.replaceChildren(node('strong', q.title), node('p', q.detail), jump);
-          popup.hidden = false;
-          jump.focus({preventScroll:true});
-        };
-        button.hidden = true;
-        marks.append(button);
-        q.button = button;
+        q.button = addMark('실적', q.title, 'filing-button', button =>
+          openPopup(button, q.title, q.detail, '분기 실적 표에서 보기', 'quarter-' + q.end));
       }
       overlay();
     };
@@ -237,6 +262,21 @@
           line.style.left = x + 'px';
           labels.append(line);
         }
+      }
+      // Above the filing buttons. Days close together go to higher rows.
+      const rowEnds = [];
+      for (const {date, button} of moves) {
+        const index = prefs.moves && prefs.interval === '1d' ? points.findIndex(point => point.time === date) : -1;
+        const x = index < 0 ? null : chart.timeScale().logicalToCoordinate(index);
+        button.hidden = x == null || x < 0 || x > width;
+        if (button.hidden && opener === button) popup.hidden = true;
+        if (button.hidden) continue;
+        const half = button.offsetWidth/2;
+        let row = rowEnds.findIndex(end => end + 2 <= x - half);
+        if (row < 0) row = rowEnds.length;
+        rowEnds[row] = x + half;
+        button.style.left = x + 'px';
+        button.style.top = main - 53 - 26*row + 'px';
       }
       if (prefs.profile) {
         const bands = I.profile(bars, prefs.params.profile.rows), most = Math.max(...bands.map(b => b.volume), 1);
@@ -284,18 +324,25 @@
         }
       }
       if (!prefs.extremes || !bars.length) return;
-      const markers = reports.filter(q => !q.button.hidden).map(q => q.button.getBoundingClientRect());
-      const origin = labels.getBoundingClientRect().top;
+      const markers = [...reports, ...moves].filter(q => !q.button.hidden).map(q => q.button.getBoundingClientRect());
+      const origin = labels.getBoundingClientRect();
+      const blocked = markers.map(r => ({left:r.left-origin.left, right:r.right-origin.left, top:r.top-origin.top, bottom:r.bottom-origin.top}));
       for (const key of ['high','low']) {
         const high = key==='high';
         const bar=bars.reduce((a,b)=>(high?b[key]>a[key]:b[key]<a[key])?b:a);
         const tag=node('span',extremeText(bar[key],points.at(-1).close,bar.time,prefs.interval,korean),'extreme '+key);
         labels.append(tag);
         const x=chart.timeScale().timeToCoordinate(bar.time), y=price.priceToCoordinate(bar[key]);
-        const left=Math.max(0,Math.min(width-tag.offsetWidth,x-tag.offsetWidth/2));
-        tag.style.left=left+'px'; tag.style.setProperty('--tip',Math.max(2,x-left)+'px');
-        tag.style.top=Math.min(main-24,Math.max(row,y+(high?-26:8)))+'px';
-        if (markers.length) tag.style.top = Math.max(0, extremeTop(tag.getBoundingClientRect(), markers) - origin) + 'px';
+        const box=()=>({top:Math.min(main-24,Math.max(row,y+(high?-26:8))), width:tag.offsetWidth, height:tag.offsetHeight});
+        const inside=left=>Math.max(0,Math.min(width-tag.offsetWidth,left));
+        let spot=extremeSpot(box(),[inside(x-tag.offsetWidth/2)],blocked);
+        if (!spot) {
+          tag.textContent=formatCash(bar[key],points.at(-1).close);
+          spot=extremeSpot(box(),[x-tag.offsetWidth/2,x-2,x-tag.offsetWidth+7].map(inside),blocked);
+        }
+        if (!spot) { tag.remove(); continue; }
+        tag.style.left=spot.left+'px'; tag.style.setProperty('--tip',Math.max(2,x-spot.left)+'px');
+        tag.style.top=spot.top+'px';
       }
     }
     function header(i) {
@@ -340,7 +387,7 @@
     function build() {
       if (chart) chart.remove();
       popup.hidden = true;
-      for (const q of reports) q.button.hidden = true;
+      for (const q of [...reports, ...moves]) q.button.hidden = true;
       series={}; drawn=[]; bands={}; labels.replaceChildren();
       const size = resize();
       chart=L.createChart(host,{autoSize:true,layout:{background:{type:'solid',color:'#17171c'},textColor:'#8b8b94',attributionLogo:true,panes:{separatorColor:'#2f2f37',separatorHoverColor:'#393940'}},

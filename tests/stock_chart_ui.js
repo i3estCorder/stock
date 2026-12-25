@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const {extremeTop,filingIndex,histogramColor,extremeText,volumeLabel,dateLabel,cash}=require('../web/static/stock_chart.js');
+const {extremeTop,extremeSpot,filingIndex,histogramColor,extremeText,volumeLabel,dateLabel,cash}=require('../web/static/stock_chart.js');
 assert.deepEqual([[2,1],[1,2],[-2,-1],[-1,-2]].map(([v,p])=>histogramColor(v,p)),
   ['#f04452','#f9a7ad','#3182f6','#9cc5fb']);
 assert.equal(extremeText(128.33,127.53,Date.UTC(2026,11,12,1,35)/1000),'$128.33 (-0.6%, 12.12 01:35)');
@@ -58,3 +58,11 @@ assert.equal(extremeTop(lowTag, [{...filing,left:200,right:240}]), 270);
 assert.equal(extremeTop({...lowTag,top:20,bottom:38}, [filing]), 20);
 assert.equal(extremeTop(lowTag, []), 270);
 assert.equal(extremeTop({...lowTag,top:250,bottom:268}, [filing]), 250);
+// A tag lifted above one marker must also clear the marker stacked on it.
+assert.equal(extremeTop(lowTag, [{...filing,top:230,bottom:252}, filing]), 206);
+// A tag moves at most one row of buttons away; otherwise another place beside the price, or none.
+const tagBox = {top:270,width:100,height:18}, stack = [274,248,222].map(top => ({left:15,right:55,top,bottom:top+22}));
+assert.deepEqual(extremeSpot(tagBox, [20], []), {left:20,top:270});
+assert.deepEqual(extremeSpot(tagBox, [20], stack.slice(0,1)), {left:20,top:250});
+assert.equal(extremeSpot(tagBox, [20], stack), null);
+assert.deepEqual(extremeSpot(tagBox, [20,60], stack), {left:60,top:270});

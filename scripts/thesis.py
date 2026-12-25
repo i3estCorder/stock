@@ -373,6 +373,28 @@ def peer_context(symbol):
     return result
 
 
+def run_claude(prompt, schema, *options):
+    """Structured output of one Claude run that may search and read the web."""
+    executable = os.environ.get('CLAUDE_BIN') or shutil.which('claude') or str(Path.home()/'.local/bin/claude')
+    command = [executable, '-p', '--settings', '{"disableAllHooks":true}', '--allowedTools', 'WebSearch', 'WebFetch',
+               '--output-format', 'json', '--json-schema', json.dumps(schema), *options]
+    try:
+        result = subprocess.run(command, input=prompt, capture_output=True, text=True, timeout=600, cwd=tempfile.gettempdir())
+    except FileNotFoundError:
+        raise ValueError('Claude 실행 파일을 찾지 못했습니다.') from None
+    except subprocess.TimeoutExpired:
+        raise ValueError('작성 시간이 10분을 넘었습니다.') from None
+    if result.stderr:
+        LOG.warning('Claude stderr: %s', result.stderr)
+    try:
+        response = json.loads(result.stdout)
+        if result.returncode or response.get('is_error') or 'structured_output' not in response:
+            raise ValueError
+    except (AttributeError, ValueError):
+        raise ValueError('Claude가 결과를 돌려주지 않았습니다.') from None
+    return response['structured_output']
+
+
 def generate(symbol, *, korean=False):
     summary = naver.load(symbol) if korean else fundamentals.load(symbol)
     snapshot = naver.industry_snapshot(symbol, summary)[0] if korean else screener.read()
@@ -416,39 +438,42 @@ def generate(symbol, *, korean=False):
               'per는 배수, revenue_qoq, revenue_yoy, operating_margin은 60%를 60으로 쓰세요. '
               '긴 대시, 가운뎃점, 화살표, 투자 권유 문구는 사용하지 마세요.\n' +
               json.dumps(data, ensure_ascii=False))
-    executable = os.environ.get('CLAUDE_BIN') or shutil.which('claude') or str(Path.home()/'.local/bin/claude')
-    command = [executable, '-p', '--settings', '{"disableAllHooks":true}', '--allowedTools', 'WebSearch', 'WebFetch',
-               '--output-format', 'json', '--json-schema', json.dumps(SCHEMA)]
-    try:
-        result = subprocess.run(command, input=prompt, capture_output=True, text=True, timeout=600, cwd=tempfile.gettempdir())
-    except FileNotFoundError:
-        raise ValueError('Claude 실행 파일을 찾지 못했습니다.') from None
-    except subprocess.TimeoutExpired:
-        raise ValueError('작성 시간이 10분을 넘었습니다.') from None
-    if result.stderr:
-        LOG.warning('Claude stderr: %s', result.stderr)
-    try:
-        response = json.loads(result.stdout)
-        if result.returncode or response.get('is_error') or 'structured_output' not in response:
-            raise ValueError
-    except (AttributeError, ValueError):
-        raise ValueError('Claude가 결과를 돌려주지 않았습니다.') from None
-    thesis = dict(clean(response['structured_output'], SCHEMA), symbol=symbol, written=today, basis=report['basis'], source='ai')
+    answer = run_claude(prompt, SCHEMA)
+    thesis = dict(clean(answer, SCHEMA), symbol=symbol, written=today, basis=report['basis'], source='ai')
     save(symbol, thesis, data['peers'])
 
 
-def worker(symbol, korean=False):
+def run_job(key, work, failure):
     state = ('idle', None)
     try:
-        generate(symbol, korean=True) if korean else generate(symbol)
+        work()
     except ValueError as exc:
         state = ('failed', str(exc))
     except Exception:
-        LOG.exception('투자 논리 작성 실패')
-        state = ('failed', '투자 논리를 작성하지 못했습니다.')
+        LOG.exception('AI 작업 실패: %s', key)
+        state = ('failed', failure)
     finally:
         with LOCK:
-            STATES[symbol] = state
+            STATES[key] = state
+
+
+def worker(symbol, korean=False):
+    run_job(symbol, lambda: generate(symbol, korean=True) if korean else generate(symbol), '투자 논리를 작성하지 못했습니다.')
+
+
+def launch(key, target, args):
+    """Start the one AI job allowed at a time. Returns the name of the job already running, if any."""
+    with LOCK:
+        for active, (state, _) in STATES.items():
+            if state == 'running':
+                return active
+        STATES[key] = ('running', None)
+        try:
+            threading.Thread(target=target, args=args, daemon=True).start()
+        except RuntimeError:
+            STATES[key] = ('failed', '작업을 시작하지 못했습니다.')
+            raise
+        return None
 
 
 def start(symbol):
@@ -456,22 +481,16 @@ def start(symbol):
 
 
 def start_with_conflict(symbol, *, korean=False):
+    return launch(symbol, worker, (symbol, korean))
+
+
+def job_state(key):
     with LOCK:
-        for active, (state, _) in STATES.items():
-            if state == 'running':
-                return active
-        STATES[symbol] = ('running', None)
-        try:
-            threading.Thread(target=worker, args=(symbol, korean), daemon=True).start()
-        except RuntimeError:
-            STATES[symbol] = ('failed', '투자 논리 작성을 시작하지 못했습니다.')
-            raise
-        return None
+        return STATES.get(key, ('idle', None))
 
 
 def status(symbol, latest):
-    with LOCK:
-        state, error = STATES.get(symbol, ('idle', None))
+    state, error = job_state(symbol)
     thesis = None
     try:
         thesis = read_saved(FOLDER / (symbol + '.json'), symbol)
