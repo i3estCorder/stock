@@ -2,6 +2,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const view = require('../web/static/fair_value.js');
 assert.equal(view.money(1234.5), '$1,234.50');
 assert.equal(view.money(null), '-');
+assert.equal(view.money(-.21), '-$0.21');
 assert.equal(view.gap(110, 100), '현재가 대비 +10.0%');
 assert.equal(view.gap(90, 100), '현재가 대비 -10.0%');
 assert.equal(view.gap(null, 100), '');

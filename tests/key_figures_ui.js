@@ -38,8 +38,8 @@ const edit = (index, change) => rows(REVENUE, INCOME).map((row, i) => i === inde
   assert.equal(page.shown('net_income'), '$3.6B전년 대비 -10.0%');
   assert.equal(page.shown('eps'), '$8.98전년 대비 +20.4% (회계연도 기준)');
   assert.equal(page.shown('revenue-end'), '(2026.09)');
-  assert.match(page.ids['fact-revenue'].children[0].className, /up/);
-  assert.match(page.ids['fact-net_income'].children[0].className, /down/);
+  assert.match(page.ids['fact-revenue'].children[1].className, /up/);
+  assert.match(page.ids['fact-net_income'].children[1].className, /down/);
 
   // A loss over the last twelve months never carries the growth of the fiscal year before it.
   for (const [eps, text] of [[-3.13, '-$3.13'], [0, '$0.00']]) {

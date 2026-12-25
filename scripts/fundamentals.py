@@ -304,6 +304,21 @@ def merge_predecessor(successor, predecessor):
     return successor
 
 
+def download_facts(symbol, listing_cik=None):
+    """(company facts, CIK), with the filings of a predecessor registrant merged in."""
+    cik = listing_cik or find_cik(symbol)
+    if cik is None:
+        if sec_contact():
+            raise Unavailable('SEC 목록에서 이 종목을 찾지 못했습니다. 가격 차트만 볼 수 있습니다.')
+        raise Unavailable('현재 재무 정보는 S&P 500과 나스닥 100 종목만 지원합니다. 다른 미국 종목까지 보려면 .env에 SEC_CONTACT를 설정하세요.')
+    agent = 'StockAnalysis/1.0' if listing_cik else ' '.join(['StockAnalysis/1.0', sec_contact()]).strip()
+    data = json.loads(download(FACTS_URL.format(cik), agent))
+    predecessor = PREDECESSOR_CIKS.get(key(symbol))
+    if predecessor and predecessor != cik:
+        merge_predecessor(data, json.loads(download(FACTS_URL.format(predecessor), agent)))
+    return data, cik
+
+
 def load(symbol, days=1, *, cache_only=False, listing_cik=None):
     """In cache-only mode return the last stored summary regardless of age, without downloading."""
     with LOCK:
@@ -312,16 +327,7 @@ def load(symbol, days=1, *, cache_only=False, listing_cik=None):
         if cached is not None or cache_only:
             return cached
         try:
-            cik = listing_cik or find_cik(symbol)
-            if cik is None:
-                if sec_contact():
-                    raise Unavailable('SEC 목록에서 이 종목을 찾지 못했습니다. 가격 차트만 볼 수 있습니다.')
-                raise Unavailable('현재 재무 정보는 S&P 500과 나스닥 100 종목만 지원합니다. 다른 미국 종목까지 보려면 .env에 SEC_CONTACT를 설정하세요.')
-            agent = 'StockAnalysis/1.0' if listing_cik else ' '.join(['StockAnalysis/1.0', sec_contact()]).strip()
-            data = json.loads(download(FACTS_URL.format(cik), agent))
-            predecessor = PREDECESSOR_CIKS.get(key(symbol))
-            if predecessor and predecessor != cik:
-                merge_predecessor(data, json.loads(download(FACTS_URL.format(predecessor), agent)))
+            data, cik = download_facts(symbol, listing_cik)
             if listing_cik and int(data['cik']) != listing_cik:
                 raise ValueError('공시 법인 번호가 일치하지 않습니다.')
             try:

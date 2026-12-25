@@ -2,7 +2,7 @@ const fairValue = (() => {
   const finite = value => typeof value === 'number' && Number.isFinite(value);
   const money = (value, currency) => !finite(value) ? '-' : currency === 'KRW' ?
     Math.round(value).toLocaleString('ko-KR') + '원' :
-    '$' + value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    (value < 0 ? '-' : '') + '$' + Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const gap = (target, price) => {
     if (!finite(target) || !finite(price) || price <= 0) return '';
     const rounded = Number(((target / price - 1) * 100).toFixed(1));

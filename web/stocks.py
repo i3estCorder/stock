@@ -24,6 +24,7 @@ import peers
 import fairvalue
 import checkup
 import thesis
+import valuation_history
 import candles
 import naver
 from toss_api import last_session, NEW_YORK
@@ -815,6 +816,109 @@ def write_thesis_api(symbol: str, request: Request):
     return JSONResponse(dict(thesis.status(symbol, latest), basis_symbol=symbol, basis_name=stock.get('name', symbol)), status_code=202, headers=NO_STORE)
 
 
+def listed_info(symbol):
+    return toss.request('/api/v1/stocks?'+urlencode(dict(symbols=symbol)), token=toss.token())['result'][0]
+
+
+def us_valuation(symbol, summary):
+    """(market cap and multiples, price) at the current quote."""
+    quote, info = quotes([symbol])[symbol], listed_info(symbol)
+    args = (quote['price'], float(info['sharesOutstanding'] or 0), quote['currency'], info['securityType'] == 'STOCK')
+    value = fundamentals.valuation(summary, *args)
+    try:
+        value = screener.listings.complete(value, symbol, summary, *args)
+    except screener.FETCH_ERRORS:
+        pass
+    return value, quote['price']
+
+
+HISTORY_LOCK = threading.Lock()
+HISTORY_JOBS = set()
+HISTORY_FAILURES = {}
+HISTORY_RETRY = 600  # seconds before a failed collection is tried again
+
+
+def collect_history(symbol, session):
+    failed = True
+    try:
+        TECH_PACE()
+        valuation_history.refresh(symbol, session, TECH_PACE, float(listed_info(symbol)['sharesOutstanding'] or 0))
+        failed = False
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        pass
+    finally:
+        with HISTORY_LOCK:
+            HISTORY_JOBS.discard(symbol)
+            HISTORY_FAILURES.pop(symbol, None)
+            if failed:
+                HISTORY_FAILURES[symbol] = time.monotonic()
+
+
+def start_history(symbol, session):
+    """Whether a collection for this stock is waiting or running. It shares the one candle worker, so requests never overlap."""
+    with HISTORY_LOCK:
+        if symbol in HISTORY_JOBS:
+            return True
+        if symbol in HISTORY_FAILURES and time.monotonic()-HISTORY_FAILURES[symbol] < HISTORY_RETRY:
+            return False
+        HISTORY_JOBS.add(symbol)
+    TECH_WORKER.submit(collect_history, symbol, session)
+    return True
+
+
+def history_metrics(symbol, summary, saved):
+    try:
+        value, price = us_valuation(symbol, summary)
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        value = price = None
+    points, result = saved['points'], {}
+    for name, column in (('per', 1), ('pbr', 2)):
+        message, current = None, None
+        if value is None:
+            current = points[-1][column] if points else None  # the page has no multiple now either
+        elif value['market_cap'] is None or value.get('multiples') is False:
+            message = value['note'] or '현재 배수를 계산할 수 없어 표시하지 않습니다.'
+        else:
+            current = value[name]
+            if current is not None and not valuation_history.basis_agrees(saved, name, price, current):
+                message = '주식 수 기준이 달라 표시하지 않습니다.'
+        result[name] = dict(message=message, current=current, last=value is None,
+                            ranges=None if message else valuation_history.spread(points, name, current))
+    return result
+
+
+@router.get('/api/stocks/{symbol}/valuation-history')
+def valuation_history_api(symbol: str):
+    stock = find(symbol)
+    symbol = stock['symbol']
+    def answer(message=None, pending=False, **extra):
+        return JSONResponse(dict(message=message, pending=pending, **extra), headers=NO_STORE)
+    if is_korean(stock):
+        return answer('국내 종목은 아직 과거 배수를 계산하지 않습니다.')
+    if stock.get('name', '').endswith('(ADR)'):
+        return answer('ADR은 주식 교환 비율이 달라 과거 배수를 계산하지 않습니다.')
+    try:
+        summary = fundamentals.load(symbol)
+    except fundamentals.Unavailable as exc:
+        return answer(str(exc))
+    except (OSError, ValueError, KeyError, TypeError):
+        summary = fundamentals.load(symbol, cache_only=True)
+        if summary is None:
+            return answer('SEC 재무 데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.')
+    if summary.get('currency') != 'USD':
+        return answer(f"재무제표 통화({summary.get('currency')})가 주가 통화와 달라 과거 배수를 계산하지 않습니다.")
+    if summary.get('taxonomy') != 'us-gaap':
+        return answer('미국 회계기준(US GAAP)으로 공시하지 않아 과거 배수를 계산하지 않습니다.')
+    session, saved = last_session(), valuation_history.read(symbol)
+    fresh = saved is not None and saved['session'] == session.isoformat()
+    pending = not fresh and start_history(symbol, session)
+    if saved is None:
+        return answer('과거 주가와 공시를 모으는 중입니다. 처음에는 30초쯤 걸립니다.' if pending else
+                      '과거 배수 자료를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.', pending)
+    return answer(None, pending, stale=not fresh and not pending, date=saved['date'], cut=saved['cut'], spin_off=saved['spin_off'], points=saved['points'],
+                  metrics=history_metrics(symbol, summary, saved))
+
+
 @router.get('/api/stocks/{symbol}/fundamentals')
 def fundamentals_api(symbol: str):
     stock = find(symbol)
@@ -828,15 +932,7 @@ def fundamentals_api(symbol: str):
         value = naver.valuation(summary)
     else:
         try:
-            quote = quotes([stock['symbol']])[stock['symbol']]
-            info = toss.request('/api/v1/stocks?'+urlencode(dict(symbols=stock['symbol'])), token=toss.token())['result'][0]
-            value = fundamentals.valuation(summary, quote['price'], float(info['sharesOutstanding'] or 0), quote['currency'],
-                                           info['securityType'] == 'STOCK')
-            try:
-                value = screener.listings.complete(value, stock['symbol'], summary, quote['price'], float(info['sharesOutstanding'] or 0),
-                                          quote['currency'], info['securityType'] == 'STOCK')
-            except screener.FETCH_ERRORS:
-                pass
+            value, _ = us_valuation(stock['symbol'], summary)
         except (OSError, ValueError, KeyError, TypeError, IndexError):
             value = dict(market_cap=None, per=None, pbr=None, note='현재가나 주식 수를 가져오지 못해 배수를 계산하지 않았습니다.')
     public = {key: item for key, item in summary.items() if key != 'per_share_data'}

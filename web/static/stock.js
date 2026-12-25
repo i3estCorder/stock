@@ -119,7 +119,10 @@ function keyFigures(data) {
     for (const [name, { value, growth, end }] of Object.entries(keyFigures(data))) {
       const node = document.getElementById('fact-' + name), change = quarterView.growth(growth);
       node.textContent = name === 'eps' ? quarterView.eps(value, data.currency) : money(value);
-      if (change) node.append(element('span', 'quarter-growth ' + change.sign, change.text + (name === 'eps' ? ' (회계연도 기준)' : '')));
+      if (change) {
+        node.append(element('span', 'growth-note', '전년 대비'), element('span', 'quarter-growth ' + change.sign, change.text.replace('전년 대비 ', '')));
+        if (name === 'eps') node.append(element('span', 'growth-note', '(회계연도 기준)'));
+      }
       if (end) text(`fact-${name}-end`, `(${quarterView.label(end)})`);
     }
   }
