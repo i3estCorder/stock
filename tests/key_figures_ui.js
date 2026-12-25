@@ -41,6 +41,12 @@ const edit = (index, change) => rows(REVENUE, INCOME).map((row, i) => i === inde
   assert.match(page.ids['fact-revenue'].children[0].className, /up/);
   assert.match(page.ids['fact-net_income'].children[0].className, /down/);
 
+  // A loss over the last twelve months never carries the growth of the fiscal year before it.
+  for (const [eps, text] of [[-3.13, '-$3.13'], [0, '$0.00']]) {
+    page = await open(us({ eps, eps_growth_1y: 16.842 }));
+    assert.equal(page.shown('eps'), text);
+  }
+
   // The newest quarter is a derived fourth quarter without EPS: sums still work and EPS stays the verified yearly value.
   page = await open(us({ quarters: edit(7, { derived: true, eps: null }) }));
   assert.equal(page.shown('revenue'), '$46.0B전년 대비 +15.0%');
@@ -113,5 +119,14 @@ const edit = (index, change) => rows(REVENUE, INCOME).map((row, i) => i === inde
   assert.equal(page.shown('eps'), '31,809원');
   page = await open({ ...korean, quarters: [...won.slice(-5), forecast] });
   assert.equal(page.shown('revenue'), '46.0조원');
+  // DART and Naver mixed: nothing within the recent four, no growth when only the older four differ.
+  const sourced = naver => won.map((row, i) => ({ ...row, source: naver.includes(i) ? '네이버 증권' : 'DART' }));
+  page = await open({ ...korean, quarters: sourced([7]), net_income_ttm: null });
+  assert.equal(page.shown('revenue'), '-');
+  assert.equal(page.shown('net_income'), '-');
+  page = await open({ ...korean, quarters: sourced([0, 1]) });
+  assert.equal(page.shown('revenue'), '46.0조원');
+  page = await open({ ...korean, quarters: sourced([]) });
+  assert.equal(page.shown('revenue'), '46.0조원전년 대비 +15.0%');
   console.log('key figures ui ok');
 })().catch(error => { console.error(error); process.exit(1); });

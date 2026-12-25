@@ -9,12 +9,14 @@ function keyFigures(data) {
     const gap = days(rows[i].end, row.end);
     return gap >= 70 && gap <= 120;
   });
-  const total = (rows, name) => rows.length === 4 && consecutive(rows) && rows.every(row => Number.isFinite(row[name])) ?
+  // Naver and DART can put different items in the same line; the server leaves net_income_ttm empty for a mix too.
+  const sameSource = rows => new Set(rows.map(row => row.source)).size === 1;
+  const total = (rows, name) => rows.length === 4 && consecutive(rows) && sameSource(rows) && rows.every(row => Number.isFinite(row[name])) ?
     rows.reduce((sum, row) => sum + row[name], 0) : null;
   const near = (value, reference) => Math.abs(value - reference) <= Math.abs(reference) * .01;
   function figure(name) {
     const recent = quarters.slice(-4), value = total(recent, name), before = total(quarters.slice(0, -4), name);
-    let growth = value !== null && before > 0 && consecutive(quarters) ? value / before - 1 : null;
+    let growth = value !== null && before > 0 && consecutive(quarters) && sameSource(quarters) ? value / before - 1 : null;
     // After a spin-off or restatement the older four quarters are on another basis than the year earlier values filed with the recent four.
     const changes = recent.map(row => row[name + '_growth']);
     if (growth !== null && changes.every(change => Number.isFinite(change) && change !== -1) &&
@@ -28,7 +30,8 @@ function keyFigures(data) {
   }
   // Domestic EPS is the one behind the portal PER; it comes without a year earlier value.
   const eps = known(data.eps) ?? (data.currency === 'KRW' ? known(data.portal?.eps) : null);
-  return { revenue: figure('revenue'), net_income: net, eps: { value: eps, growth: eps === null ? null : known(data.eps_growth_1y), end: null } };
+  // The growth is for the fiscal year; beside a loss over the last twelve months it could read as a rise.
+  return { revenue: figure('revenue'), net_income: net, eps: { value: eps, growth: eps > 0 ? known(data.eps_growth_1y) : null, end: null } };
 }
 
 (() => {
