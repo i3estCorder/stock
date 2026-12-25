@@ -1,3 +1,36 @@
+// Last twelve months of revenue, net income and EPS for the top of the page. Anything unknown stays null, never 0.
+function keyFigures(data) {
+  const income = data.net_income_ttm, known = value => Number.isFinite(value) ? value : null;
+  const days = (from, to) => (Date.parse(to) - Date.parse(from)) / 864e5;
+  let quarters = (data.quarters || []).filter(quarter => !quarter.estimated).slice(-8);
+  // Some foreign filers stopped quarterly reports years ago; those rows say nothing about the last twelve months.
+  if (quarters.length && income && days(quarters.at(-1).end, income.end) > 120) quarters = [];
+  const consecutive = rows => rows.slice(1).every((row, i) => {
+    const gap = days(rows[i].end, row.end);
+    return gap >= 70 && gap <= 120;
+  });
+  const total = (rows, name) => rows.length === 4 && consecutive(rows) && rows.every(row => Number.isFinite(row[name])) ?
+    rows.reduce((sum, row) => sum + row[name], 0) : null;
+  const near = (value, reference) => Math.abs(value - reference) <= Math.abs(reference) * .01;
+  function figure(name) {
+    const recent = quarters.slice(-4), value = total(recent, name), before = total(quarters.slice(0, -4), name);
+    let growth = value !== null && before > 0 && consecutive(quarters) ? value / before - 1 : null;
+    // After a spin-off or restatement the older four quarters are on another basis than the year earlier values filed with the recent four.
+    const changes = recent.map(row => row[name + '_growth']);
+    if (growth !== null && changes.every(change => Number.isFinite(change) && change !== -1) &&
+        !near(before, recent.reduce((sum, row, i) => sum + row[name] / (1 + changes[i]), 0))) growth = null;
+    return { value, growth, end: value === null ? null : recent.at(-1).end };
+  }
+  let net = figure('net_income');
+  // PER of US stocks uses net_income_ttm, so the page must not show a different profit.
+  if (Number.isFinite(income?.value) && (!quarters.length || net.value !== null && !near(net.value, income.value))) {
+    net = { value: income.value, growth: null, end: income.end };
+  }
+  // Domestic EPS is the one behind the portal PER; it comes without a year earlier value.
+  const eps = known(data.eps) ?? (data.currency === 'KRW' ? known(data.portal?.eps) : null);
+  return { revenue: figure('revenue'), net_income: net, eps: { value: eps, growth: eps === null ? null : known(data.eps_growth_1y), end: null } };
+}
+
 (() => {
   const page = document.getElementById('stock-page'), symbol = page.dataset.symbol, path = encodeURIComponent(symbol);
   let originalTitle;
@@ -77,6 +110,17 @@
     }));
   }
 
+  function showKeyFigures(data) {
+    const money = value => data.currency === 'KRW' ? quarterView.won(value) : missing(value) ? '-' :
+      (value < 0 ? '-' : '') + (data.currency && data.currency !== 'USD' ? data.currency + ' ' : '$') + billions(Math.abs(value)) + 'B';
+    for (const [name, { value, growth, end }] of Object.entries(keyFigures(data))) {
+      const node = document.getElementById('fact-' + name), change = quarterView.growth(growth);
+      node.textContent = name === 'eps' ? quarterView.eps(value, data.currency) : money(value);
+      if (change) node.append(element('span', 'quarter-growth ' + change.sign, change.text + (name === 'eps' ? ' (회계연도 기준)' : '')));
+      if (end) text(`fact-${name}-end`, `(${quarterView.label(end)})`);
+    }
+  }
+
   const measures = [['revenue', '매출'], ['operating_income', '영업이익'], ['net_income', '순이익'], ['free_cash', '잉여현금흐름']];
   function showResults(data) {
     if (!data.years.length) return;
@@ -144,7 +188,7 @@
     }
     document.getElementById('fundamentals-status').hidden = true;
     document.getElementById('scores').closest('section').hidden = !data.scores.length;
-    showScores(data.scores); showResults(data); window.showQuarters(data);
+    showKeyFigures(data); showScores(data.scores); showResults(data); window.showQuarters(data);
     for (const table of page.querySelectorAll('#performance .table-scroll')) {
       table.scrollLeft = table.scrollWidth;
     }

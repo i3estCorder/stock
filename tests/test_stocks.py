@@ -43,6 +43,12 @@ class StockTests(unittest.TestCase):
         self.assertIn('<button type="button" class="secondary" id="export-pdf">PDF로 저장</button>', page)
         subprocess.run(['node', 'tests/stock_pdf_ui.js'], cwd=Path(__file__).resolve().parents[1], check=True)
 
+    def test_key_figures(self):
+        page = self.client.get('/stocks/AAPL').text
+        for name in ('revenue', 'net_income', 'eps'):
+            self.assertIn(f'id="fact-{name}"', page)
+        subprocess.run(['node', 'tests/key_figures_ui.js'], cwd=Path(__file__).resolve().parents[1], check=True)
+
     def test_watchlist_add_remove_duplicate_and_origin(self):
         for _ in range(2):self.assertEqual(self.client.put('/api/watchlist/AAPL').json(),{'symbols':['AAPL']})
         self.assertIn('애플',self.client.get('/stocks').text)

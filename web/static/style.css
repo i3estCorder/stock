@@ -602,6 +602,9 @@ main:has(.stock-page) { max-width:1200px; margin:auto; }
 .stock-page .stock-facts>div { display:flex; gap:6px; align-items:baseline; padding:0; border:0; }
 .stock-page .stock-facts dd { margin:0; font-size:14px; }
 .stock-facts small { display:none; }
+.stock-page .key-figures { margin-top:0; border-top:0; }
+.key-figures dt span { font-size:11px; }
+.key-figures .quarter-growth { margin-left:6px; font-size:12px; font-weight:600; }
 .stock-main>.stock-section,.stock-main>.detail-pair { padding-top:20px; margin:0 0 28px; border-top:1px solid var(--line); scroll-margin-top:32px; }
 .detail-pair>* { min-width:0; }
 .detail-pair>.stock-section { margin-bottom:0; }
