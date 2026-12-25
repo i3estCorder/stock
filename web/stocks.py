@@ -26,6 +26,7 @@ import fairvalue
 import checkup
 import thesis
 import moves
+import insiders
 import valuation_history
 import candles
 import naver
@@ -927,6 +928,14 @@ def explain_move_api(symbol: str, day: str, request: Request):
                    f'투자 논리({active})를 작성하고 있습니다. 끝난 뒤 다시 눌러 주세요.')
         raise HTTPException(409, message, headers=NO_STORE)
     return JSONResponse(dict(moves.report(stock['symbol'], found), session=session), status_code=202, headers=NO_STORE)
+
+
+@router.get('/api/stocks/{symbol}/insiders')
+def insiders_api(symbol: str):
+    stock = find(symbol)
+    if is_korean(stock):
+        raise HTTPException(404, '미국 종목만 지원합니다.', headers=NO_STORE)
+    return JSONResponse(insiders.load(stock['symbol']), headers=NO_STORE)
 
 
 def listed_info(symbol):

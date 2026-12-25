@@ -565,6 +565,10 @@ html{scroll-padding-top:68px}
 .filing-line {position:absolute; inset-block:0; border-left:2px dashed var(--blue)}
 .quarter-focus>* ,th.quarter-focus {background:var(--soft)}
 .market-chart .move-button { color:var(--ink); }
+.market-chart .insider-button { padding:3px 4px; background:#e4e8ef; color:#4a566b; }
+.market-chart .insider-button.insider-bought { background:#d22c3c; color:white; font-weight:700; }
+.insider-button::before { content:none; }
+#filing-info p { white-space:pre-line; }
 #moves { margin-top:28px; }
 .moves-table { white-space:normal; }
 .moves-table :is(th.plain,td) { vertical-align:top; }
@@ -589,6 +593,40 @@ html{scroll-padding-top:68px}
   .moves-table .move-plain td.move-reason { grid-column:3; justify-self:end; }
 }
 @media print { .move-reason button {display:none} }
+#insiders { margin-top:28px; }
+#insiders-summary { display:grid; grid-template-columns:3fr 2fr; gap:12px; margin:8px 0; }
+.insider-total { margin:0; padding:10px 14px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--muted); font-size:13px; }
+.insider-total dt { font-weight:700; }
+.insider-total dd { margin:2px 0 0; }
+.insider-total strong { color:var(--ink); }
+.insider-total.insider-buy:not(.insider-none) { border-color:#d22c3c; border-left-width:4px; }
+.insider-total.insider-buy:not(.insider-none) :is(dt,strong) { font-size:16px; }
+.insider-buy:not(.insider-none) :is(dt,.insider-kind) { color:#d22c3c; font-weight:700; }
+.insiders-table td, .insiders-table tbody th.plain { vertical-align:top; }
+.insiders-table small { display:block; color:var(--muted); font-weight:400; }
+.insiders-table small a { font-size:inherit; }
+.insiders-table .insider-who { width:100%; white-space:normal; }
+#insiders-more { margin-top:8px; }
+#insiders-amended h4 { margin:12px 0 0; font-size:14px; }
+#insiders-amended ul { margin:4px 0; padding-left:18px; font-size:13px; }
+@media(max-width:620px) {
+  #insiders-summary { grid-template-columns:1fr; }
+  .insiders-table, .insiders-table tbody { display:block; }
+  .insiders-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .insiders-table tbody tr { display:grid; grid-template-columns:auto auto minmax(0,1fr); gap:2px 10px; padding:10px 12px; border-bottom:1px solid var(--line); }
+  .insiders-table tbody tr:last-child { border-bottom:0; }
+  .insiders-table tbody :is(td,th.plain) { width:auto; padding:0; border:0; }
+  .insiders-table .insider-value { grid-area:1/3; }
+  .insiders-table .insider-who { grid-column:1/-1; }
+  .insiders-table :is(.insider-shares,.insider-price) { text-align:left; }
+  .insiders-table .insider-after::before { content:'거래 후 '; color:var(--muted); }
+}
+@media screen { #insiders-printed {display:none} }
+@media print {
+  #insiders-more {display:none}
+  /* Beside a column that takes all the width, cells that may break anywhere shrink to one letter. */
+  .stock-page .insiders-table :is(th,td):not(.insider-who), .stock-page .moves-table :is(th,td):not(.move-reason) { white-space:nowrap; overflow-wrap:normal; }
+}
 @media print { #filing-info,#filing-marks,.market-chart #next-event,.filing-line {display:none} }
 #quick-open {margin-left:auto; white-space:nowrap; padding:6px 10px}
 #quick-hint {color:var(--muted); margin-left:5px}

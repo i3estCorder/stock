@@ -95,11 +95,15 @@
     if (!filed || !points.length || filed < points[0].time) return -1;
     return points.findIndex(point => point.time >= filed);
   }
+  // The bar that holds a day: weekly bars carry the first trading day of their week.
+  const tradeIndex = (points, date) => points.findLastIndex(point => point.time <= date);
+  // Whether a mark at x shares the button at `lead`, which is null when that day is before the loaded bars.
+  const joinsMark = (lead, x) => lead != null && x != null && lead >= 0 && x - lead < 14;
   const precision = close => close < 1 ? 4 : 2;
   const cash = (value, close=value, korean=false) => korean ? Math.round(value).toLocaleString('ko-KR')+'원' : '$'+value.toFixed(precision(close));
   const signed = v => (v > 0 ? '+' : '') + v.toFixed(1)+'%';
   const extremeText = (v, close, time, interval, korean=false) => cash(v,close,korean)+' ('+signed((close/v-1)*100)+', '+dateLabel(time,interval)+')';
-  if (typeof module !== 'undefined') { module.exports = {extremeTop, extremeSpot, filingIndex, histogramColor, extremeText, volumeLabel, dateLabel, cash, settings, futureTimes, countdownText}; return; }
+  if (typeof module !== 'undefined') { module.exports = {extremeTop, extremeSpot, filingIndex, tradeIndex, joinsMark, histogramColor, extremeText, volumeLabel, dateLabel, cash, settings, futureTimes, countdownText}; return; }
   window.openStockChart = symbol => {
     const L = LightweightCharts, $ = id => document.getElementById(id);
     const host = $('market-plot'), labels = $('plot-labels'), status = $('chart-message');
@@ -153,7 +157,7 @@
       const captions = labels.cloneNode(true);
       captions.removeAttribute('id');
       captions.classList.add('print-labels');
-      for (const {button} of [...reports, ...moves]) {
+      for (const {button} of allMarks()) {
         if (button.hidden) continue;
         const mark = node('span', button.textContent, button.className);
         mark.style.cssText = button.style.cssText;
@@ -167,13 +171,14 @@
       printSnapshot = snapshot;
     }
     const marks = $('filing-marks'), popup = $('filing-info');
-    let reports = [], moves = [], highlighted, opener;
+    let reports = [], moves = [], insiders = [], highlighted, opener;
+    const allMarks = () => [...reports, ...moves, ...insiders];
     function openPopup(button, title, text, action, target) {
       opener = button;
       const jump = node('button', action);
       jump.onclick = () => {
         popup.hidden = true;
-        const row = $(target);
+        const row = typeof target === 'function' ? target() : $(target);
         row.focus();
         row.scrollIntoView({block:'center',inline:'nearest'});
         row.classList.add('quarter-focus');
@@ -203,6 +208,16 @@
       });
       overlay();
     };
+    // `rowOf` finds the table row of a day.
+    window.setInsiderData = (data, rowOf) => {
+      insiders = [...data].reverse().map(day => {
+        const mark = {...day, days:[day]};
+        mark.button = addMark('', '', 'filing-button insider-button', button => openPopup(button, '내부자 장내 거래',
+          mark.days.map(({date, text}) => date + '\n' + text).join('\n'), '거래 목록에서 보기', () => rowOf(mark.days.at(-1).date)));
+        return mark;
+      });
+      overlay();
+    };
     window.setFilingData = data => {
       const yearEnd = data.years?.at(-1)?.end;
       reports = data.quarters.filter(q => q.filed).map(q => {
@@ -218,7 +233,7 @@
           detail:'매출 ' + amount + ', 전 분기 대비 ' + change + ', 영업이익률 ' + margin};
       });
       if (more && !busy && !delay && points.length < wanted()) schedule(0, true);
-      marks.replaceChildren(...moves.map(move => move.button));
+      marks.replaceChildren(...[...moves, ...insiders].map(mark => mark.button));
       for (const q of reports) {
         q.button = addMark('실적', q.title, 'filing-button', button =>
           openPopup(button, q.title, q.detail, '분기 실적 표에서 보기', 'quarter-' + q.end));
@@ -264,9 +279,25 @@
         }
       }
       // Above the filing buttons. Days close together go to higher rows.
-      const rowEnds = [];
-      for (const {date, button} of moves) {
-        const index = prefs.moves && prefs.interval === '1d' ? points.findIndex(point => point.time === date) : -1;
+      const rowEnds = [], shown = [];
+      for (const move of moves) shown.push({...move, index:prefs.moves && prefs.interval === '1d' ? points.findIndex(point => point.time === move.date) : -1});
+      // Trades of one bar, or of bars closer than half a button, share the button of the first. Otherwise they pile up over the candles.
+      let lead;
+      for (const mark of insiders) {
+        const index = prefs.insiders && ['1d','1w'].includes(prefs.interval) ? tradeIndex(points, mark.date) : -1;
+        const x = index < 0 ? null : chart.timeScale().logicalToCoordinate(index);
+        const joined = joinsMark(lead?.x, x);
+        shown.push({button:mark.button, index:joined ? -1 : index});
+        if (joined) lead.mark.days.push(mark);
+        else { mark.days = [mark]; lead = {x, mark}; }
+      }
+      for (const {button, days} of insiders) {
+        const buy = days.some(day => day.buy), sell = days.some(day => day.sell);
+        button.textContent = buy && sell ? '매수, 매도' : buy ? '매수' : '매도';
+        button.classList.toggle('insider-bought', buy);
+        button.setAttribute('aria-label', days.map(day => day.date).join(', ') + ' 내부자 ' + button.textContent);
+      }
+      for (const {button, index} of shown.sort((a, b) => a.index-b.index)) {
         const x = index < 0 ? null : chart.timeScale().logicalToCoordinate(index);
         button.hidden = x == null || x < 0 || x > width;
         if (button.hidden && opener === button) popup.hidden = true;
@@ -324,7 +355,7 @@
         }
       }
       if (!prefs.extremes || !bars.length) return;
-      const markers = [...reports, ...moves].filter(q => !q.button.hidden).map(q => q.button.getBoundingClientRect());
+      const markers = allMarks().filter(q => !q.button.hidden).map(q => q.button.getBoundingClientRect());
       const origin = labels.getBoundingClientRect();
       const blocked = markers.map(r => ({left:r.left-origin.left, right:r.right-origin.left, top:r.top-origin.top, bottom:r.bottom-origin.top}));
       for (const key of ['high','low']) {
@@ -387,7 +418,7 @@
     function build() {
       if (chart) chart.remove();
       popup.hidden = true;
-      for (const q of [...reports, ...moves]) q.button.hidden = true;
+      for (const q of allMarks()) q.button.hidden = true;
       series={}; drawn=[]; bands={}; labels.replaceChildren();
       const size = resize();
       chart=L.createChart(host,{autoSize:true,layout:{background:{type:'solid',color:'#17171c'},textColor:'#8b8b94',attributionLogo:true,panes:{separatorColor:'#2f2f37',separatorHoverColor:'#393940'}},

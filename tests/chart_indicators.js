@@ -88,7 +88,7 @@ assert.deepEqual(I.sar(path.slice(0,70), .02, .02, .2), stop.slice(0,70));
 const {INDICATORS, OPTIONS} = require('../web/static/chart_registry.js');
 assert.equal(INDICATORS.filter(item => item.place === 'top').length, 12);
 assert.equal(INDICATORS.filter(item => item.place === 'bottom').length, 25);
-assert.equal(OPTIONS.length, 9);
+assert.equal(OPTIONS.length, 10);
 assert.equal(new Set(INDICATORS.map(item => item.key)).size, INDICATORS.length);
 const history = [...Array(300)].map((_, i) => candle(100+Math.sin(i)*3, 108+Math.sin(i/7)*9, 90+Math.sin(i/7)*9, 100+Math.sin(i/3)*6, 1000+i, 1796000000+i*300));
 const context = {prefs:settings(null), more:false, minute:true, anchor:(history[10].time-32400)*1000, up:'u', down:'d', histogramColor:() => 'c'};
