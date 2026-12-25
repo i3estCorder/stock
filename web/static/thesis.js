@@ -36,6 +36,39 @@
     return item;
   }
 
+  // The next event stays on screen whatever happens to the thesis; only the place it opens depends on it.
+  let openSchedule;
+  async function loadEvents() {
+    let payload;
+    try { payload = await request('/events', 'GET'); } catch { return; }
+    const {events, earnings, failed} = payload;
+    const note = document.getElementById('event-note');
+    const next = events.find(item => item.when !== '날짜 미정') || events[0];
+    note.textContent = [
+      next && !next.event.includes('실적') && `다음 일정은 ${next.event}입니다.`,
+      earnings && `다음 실적 발표 ${earnings.when} (출처 ${earnings.source}).`,
+      failed && '오늘은 실적 발표일을 새로 확인하지 못했습니다.'].filter(Boolean).join(' ');
+    note.hidden = !note.textContent;
+    const fact = document.getElementById('fact-event');
+    const shortcut = document.getElementById('next-event');
+    shortcut.hidden = !next || next.when === '날짜 미정';
+    fact.textContent = !next ? (failed ? '확인 못 함' : '없음') : !next.day ? next.when :
+      next.day.slice(5) + (!next.estimated ? '' : next.source ? ' (예상)' : ' (추정)');
+    fact.title = next ? next.when + ' ' + next.event : '';
+    fact.removeAttribute('href');
+    fact.onclick = shortcut.onclick = null;
+    if (!next) return;
+    shortcut.textContent = '다음 일정 ' + fact.textContent + ' ' + next.event;
+    fact.href = next.ai ? '#thesis-section' : '#event-note';
+    fact.onclick = shortcut.onclick = event => {
+      event.preventDefault();
+      if (next.ai && openSchedule) return openSchedule();
+      const target = next.ai ? section : note;
+      target.scrollIntoView({block: next.ai ? 'start' : 'center'});
+      target.focus();
+    };
+  }
+
   let items;
   function summary() {
     const link = document.getElementById('check-summary');
@@ -66,12 +99,7 @@
     if (model.error) node('p', result, model.error, 'error').setAttribute('role', 'alert');
     if (model.message) node('p', result, model.message).setAttribute('role', 'status');
     const thesis = data.thesis;
-    document.getElementById('next-event').hidden = true;
-    const event = document.getElementById('fact-event');
-    event.textContent = '-';
-    event.removeAttribute?.('href');
-    event.title = '';
-    event.onclick = null;
+    openSchedule = null;
     let more;
     function details() {
       if (!more) {
@@ -130,19 +158,7 @@
     if (thesis.catalysts.length) {
       const heading = node('h4', details(), '일정');
       heading.tabIndex = -1;
-      const today = new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Seoul'});
-      const next = thesis.catalysts.filter(item => /^\d{4}-\d{2}-\d{2}/.test(item.when) &&
-        item.when.slice(0,10) >= today && Number.isFinite(Date.parse(item.when.slice(0,10))))
-        .sort((a,b) => a.when.localeCompare(b.when))[0];
-      const button = document.getElementById('next-event');
-      if (next) {
-        button.hidden = false;
-        button.textContent = '다음 일정 ' + next.when.slice(5,10) + ' ' + next.event;
-        event.textContent = next.when.slice(5,10);
-        event.href = '#thesis-section';
-        event.title = next.event;
-        event.onclick = button.onclick = e => { e.preventDefault(); more.open = true; heading.focus(); heading.scrollIntoView({block:'center'}); };
-      }
+      openSchedule = () => { more.open = true; heading.focus(); heading.scrollIntoView({block:'center'}); };
       const table = node('table', node('div', details(), null, 'table-scroll'), null, 'matches-table');
       const header = node('tr', node('thead', table));
       ['시기', '이벤트', '메모'].forEach(title => node('th', header, title).scope = 'col');
@@ -187,7 +203,7 @@
       data = {...data, ...await request('/thesis', method)};
       if (data.thesis && data.state !== 'running') {
         try { history = (await request('/thesis/history', 'GET')).history; } catch {}
-        if (oldState === 'running') loadChecks();
+        if (oldState === 'running') { loadChecks(); loadEvents(); }
       }
     } catch (error) {
       data = {...data, state: error.status === 409 ? 'idle' : data.state, error: error.message};
@@ -244,5 +260,6 @@
   }
 
   loadChecks();
+  loadEvents();
   refresh();
 })();

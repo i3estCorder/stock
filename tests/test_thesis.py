@@ -352,8 +352,9 @@ class ThesisTests(unittest.TestCase):
         self.assertTrue(rows[0]['estimated'])
         self.assertEqual(rows[-1]['when'], '날짜 미정')
         with patch.object(stocks, 'named_watchlist', return_value=(listed, None)), \
+                patch.object(stocks, 'queue_earnings', return_value=False), \
                 patch.object(thesis, 'catalysts', return_value=rows):
-            self.assertEqual(self.client.get('/api/watchlist/catalysts').json(), dict(catalysts=rows))
+            self.assertEqual(self.client.get('/api/watchlist/catalysts').json(), dict(catalysts=rows, pending=False))
             self.assertIn('다가오는 일정', self.client.get('/stocks').text)
 
     def test_unavailable(self):

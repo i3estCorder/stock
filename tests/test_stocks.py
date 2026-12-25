@@ -18,6 +18,7 @@ class StockTests(unittest.TestCase):
         self.settings=[patch.object(stocks,'WATCHLIST',self.path),
                        patch.object(stocks,'CONDITIONS',self.path.with_name('screener_conditions.json')),patch.object(stocks,'QUOTES',{}),
                        patch.object(stocks,'resolve',side_effect=lambda s:APPLE if s.upper()=='AAPL' else None),
+                       patch.object(stocks,'queue_earnings',return_value=False),
                        patch.object(stocks.toss,'token',return_value='test')]
         for setting in self.settings:setting.start()
         self.client=TestClient(module.app)

@@ -519,8 +519,12 @@ html{scroll-padding-top:68px}
 .catalyst-table th:nth-child(2) { width:21%; }
 @media(max-width:620px) {
   .thesis-triggers .thesis-check { grid-template-columns:4em minmax(0,1fr); }
-  .catalyst-table :is(th,td) { padding:6px; }
-  .catalyst-table th:first-child { width:23%; }
+  .catalyst-table, .catalyst-table tbody { display:block; }
+  .catalyst-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .catalyst-table tbody tr { display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px 10px; align-items:baseline; padding:10px 12px; border-bottom:1px solid var(--line); }
+  .catalyst-table tbody tr:last-child { border-bottom:0; }
+  .catalyst-table tbody :is(td,th.plain) { width:auto; padding:0; border:0; }
+  .catalyst-table tbody td:nth-child(n+3) { grid-column:1/-1; }
 }
 @media print { .thesis-history { display:none; } }
 

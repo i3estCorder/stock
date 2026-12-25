@@ -1,0 +1,6 @@
+{
+ "AAPL": "ticker:\"AAPL\",cik:\"0000320193\",lastUpdated:1798171539144,id:\"sharesout\",title:\"Shares Outstanding\",value:\"14.53B\",hover:\"14,532,182,000\",\"The next estimated earnings date is Thursday, January 28, 2027, after market close.\",data:[{id:\"earningsdate\",title:\"Earnings Date\",value:\"Jan 28, 2027\"}",
+ "JPM": "ticker:\"JPM\",cik:\"0000019617\",lastUpdated:1798169906736,id:\"sharesout\",title:\"Shares Outstanding\",value:\"2.66B\",hover:\"2,655,609,509\",\"The next confirmed earnings date is Thursday, January 14, 2027, before market open.\",data:[{id:\"earningsdate\",title:\"Earnings Date\",value:\"Jan 14, 2027\"}",
+ "MU": "ticker:\"MU\",cik:\"0000723125\",lastUpdated:1798165893564,id:\"sharesout\",title:\"Shares Outstanding\",value:\"1.13B\",hover:\"1,130,655,076\",\"The last earnings date was Thursday, December 17, 2026, after market close.\",data:[{id:\"earningsdate\",title:\"Earnings Date\",value:\"Dec 17, 2026\"}",
+ "TSM": "ticker:\"TSM\",cik:\"0001046179\",lastUpdated:1798157432472,id:\"sharesout\",title:\"Shares Outstanding\",value:\"25.93B\",hover:\"25,932,365,000\",\"The next estimated earnings date is Thursday, January 14, 2027.\",data:[{id:\"earningsdate\",title:\"Earnings Date\",value:\"Jan 14, 2027\"}"
+}

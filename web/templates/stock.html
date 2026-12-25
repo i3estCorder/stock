@@ -12,6 +12,7 @@
 <p id="watch-status" class="field-hint" role="status" hidden></p>
 <dl class="stock-facts" aria-label="주요 지표"><div><dt>시가총액</dt><dd id="fact-cap">-</dd></div><div><dt>PER <small>최근 4개 분기 순이익</small></dt><dd id="fact-per">-</dd></div><div><dt>PBR <small>최근 분기 자본</small></dt><dd id="fact-pbr">-</dd></div><div><dt>1년 범위 <small>일봉 저가, 고가</small></dt><dd id="fact-range">-</dd></div><div><dt>다음 일정</dt><dd><a class="text-link" id="fact-event" href="#thesis-section">-</a></dd></div></dl>
 <dl class="stock-facts key-figures" aria-label="최근 12개월 실적"><div><dt>매출 <span>최근 12개월 <span id="fact-revenue-end"></span></span></dt><dd id="fact-revenue">-</dd></div><div><dt>순이익 <span>최근 12개월 <span id="fact-net_income-end"></span></span></dt><dd id="fact-net_income">-</dd></div><div><dt>EPS <span>최근 12개월</span></dt><dd id="fact-eps">-</dd></div></dl>
+<p class="muted" id="event-note" tabindex="-1" hidden></p>
 <p class="muted" id="valuation-note" hidden></p>
 
 <section id="value-range" aria-labelledby="range-title" hidden>
@@ -75,4 +76,4 @@
 {% endif %}
 {% endblock %}
 {% block sources %}{% if korean %}<span>가격은 토스증권 API, 재무는 <span id="domestic-footer-source">네이버 증권(비공식)</span>입니다.</span>{% else %}{{ super() }}{% endif %}{% endblock %}
-{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=62"></script><script src="/static/chart_registry.js?v=65"></script><script src="/static/chart_settings.js?v=62"></script><script src="/static/stock_chart.js?v=73"></script><script src="/static/quarters.js?v=5"></script><script src="/static/stock.js?v=68"></script><script src="/static/fields.js?v=2"></script><script src="/static/sector_rank.js?v=4"></script><script src="/static/fair_value.js?v=14"></script><script src="/static/valuation_history.js?v=2"></script><script src="/static/relations.js?v=2"></script><script src="/static/thesis.js?v=12"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if stock %}<script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script><script src="/static/chart_indicators.js?v=62"></script><script src="/static/chart_registry.js?v=65"></script><script src="/static/chart_settings.js?v=62"></script><script src="/static/stock_chart.js?v=73"></script><script src="/static/quarters.js?v=5"></script><script src="/static/stock.js?v=68"></script><script src="/static/fields.js?v=2"></script><script src="/static/sector_rank.js?v=4"></script><script src="/static/fair_value.js?v=14"></script><script src="/static/valuation_history.js?v=2"></script><script src="/static/relations.js?v=2"></script><script src="/static/thesis.js?v=16"></script>{% endif %}{% endblock %}

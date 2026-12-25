@@ -82,7 +82,7 @@
   const convictions = {high:'높음', medium:'보통', low:'낮음'};
   let theses = [];
   let events = Array.from(document.querySelectorAll('[data-event-symbol]'), row => ({
-    symbol:row.dataset.eventSymbol, when:row.cells[0].textContent, event:row.cells[2].textContent
+    symbols:row.dataset.eventSymbol.split(' '), when:row.cells[0].textContent, event:row.cells[2].textContent
   }));
   function detailLines(item) {
     if (item.level === 'alert') return [...item.trigger_bad, ...item.check_bad].map(w => w.label + ': ' + w.value);
@@ -102,7 +102,7 @@
       add(container, 'span', ' ' + (detailLines(item)[0] || ''));
     }
     if (item?.level === 'ok') add(container, 'span', ' 경고 조건이 없습니다.');
-    const next = events.find(event => event.symbol === row.dataset.symbol && event.when !== '날짜 미정');
+    const next = events.find(event => event.symbols.includes(row.dataset.symbol) && event.when !== '날짜 미정');
     add(container, 'div', '다음 일정 ' + (next ? next.when + ' ' + next.event : '-'));
     add(container, 'div', '메모 ' + (row.stock?.memo || '-'));
   }
@@ -188,21 +188,31 @@
     }
   }
   refreshLinks();
-  async function refreshCalendar() {
+  let calendarTimer, collecting;
+  function pollCalendar(pending) {
+    collecting = pending;
+    clearTimeout(calendarTimer);
+    if (pending) calendarTimer = setTimeout(loadCalendar, 4000);
+  }
+  function refreshCalendar() {
     refreshTheses();
     refreshLinks();
+    return loadCalendar();
+  }
+  async function loadCalendar() {
     if (!calendar) return;
     const revision = ++calendarRevision;
     const status = document.getElementById('catalyst-status');
     try {
-      const {catalysts} = await request('/api/watchlist/catalysts');
+      const {catalysts, pending} = await request('/api/watchlist/catalysts');
       if (revision !== calendarRevision) return;
-      status.textContent = '';
+      status.textContent = pending ? '실적 발표일을 확인하는 중입니다.' : '';
+      pollCalendar(pending);
       events = catalysts;
       rows.forEach(fillDetail);
       calendar.replaceChildren();
       if (!catalysts.length) {
-        add(calendar, 'p', '투자 논리를 쓴 관심종목의 일정이 여기에 모입니다.');
+        add(calendar, 'p', '확인된 일정이 없습니다. 미국 종목의 실적 발표일은 자동으로 표시하고, 국내 종목과 그 밖의 일정은 투자 논리를 쓰면 여기에 모입니다.');
         return;
       }
       const wrapper = add(calendar, 'div', undefined, 'table-scroll catalyst-scroll');
@@ -217,12 +227,17 @@
         stock.scope = 'row';
         add(stock, 'a', item.name).href = '/stocks/' + encodeURIComponent(item.symbol);
         add(row, 'td', item.event);
-        add(row, 'td', item.note);
+        const note = add(row, 'td', item.note);
+        if (item.source) add(note, 'div', item.source, 'muted');
       }
     } catch {
-      if (revision === calendarRevision) status.textContent = '다가오는 일정을 갱신하지 못했습니다.';
+      if (revision === calendarRevision) {
+        status.textContent = '다가오는 일정을 갱신하지 못했습니다.';
+        pollCalendar(collecting);
+      }
     }
   }
+  pollCalendar(calendar?.dataset.pending === 'true');
   window.addEventListener('storage', event => {
     if (event.key === 'watchlist-changed') refreshCalendar();
   });

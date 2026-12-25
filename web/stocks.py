@@ -1,6 +1,7 @@
 """Stock search, detail and watchlist pages."""
 from concurrent.futures import ThreadPoolExecutor, wait
 import datetime as dt
+from http.client import HTTPException as HTTPClientError
 import json
 import math
 from pathlib import Path
@@ -565,17 +566,97 @@ def watchlist_links():
     return JSONResponse(dict(links=thesis.watch_links(stocks)), headers=NO_STORE)
 
 
+# A separate worker: the watchlist prices wait for TECH_WORKER.
+EARNINGS_WORKER = ThreadPoolExecutor(max_workers=1)
+EARNINGS_FETCH = threading.Lock()
+EARNINGS_LOCK = threading.Lock()
+EARNINGS_JOBS = set()
+EARNINGS_FAILURES = {}
+EARNINGS_RETRY = 3600  # seconds before a failed stock is tried again
+
+
+def earnings_due(symbol):
+    failed = EARNINGS_FAILURES.get(symbol)
+    return (failed is None or time.monotonic()-failed >= EARNINGS_RETRY) and not screener.listings.earnings_checked(symbol)
+
+
+def fetch_earnings(symbol):
+    with EARNINGS_FETCH:
+        if not earnings_due(symbol):
+            return
+        try:
+            screener.listings.details(symbol, dt.date.today(), earnings=True)
+        except (OSError, HTTPClientError, ValueError):
+            pass
+        finally:
+            # `details` hides missing pages and falls back to old copies, so only a new copy counts.
+            if screener.listings.earnings_checked(symbol):
+                EARNINGS_FAILURES.pop(symbol, None)
+            else:
+                EARNINGS_FAILURES[symbol] = time.monotonic()
+
+
+def collect_earnings(symbol):
+    try:
+        fetch_earnings(symbol)
+    finally:
+        with EARNINGS_LOCK:
+            EARNINGS_JOBS.discard(symbol)
+    time.sleep(1)
+
+
+def queue_earnings(symbols):
+    """Whether any of these stocks is waiting for its earnings date."""
+    with EARNINGS_LOCK:
+        for symbol in symbols:
+            if symbol not in EARNINGS_JOBS and earnings_due(symbol):
+                EARNINGS_JOBS.add(symbol)
+                EARNINGS_WORKER.submit(collect_earnings, symbol)
+        return not EARNINGS_JOBS.isdisjoint(symbols)
+
+
+def us_symbols(stocks):
+    # Korean codes start with a digit, also when the stock list is unavailable and the market is unknown.
+    return [s['symbol'] for s in stocks if not is_korean(s) and not s['symbol'][0].isdigit()]
+
+
+def upcoming_events(stocks):
+    today = dt.datetime.now(NEW_YORK).date()
+    symbols = us_symbols(stocks)
+    earnings = {symbol: screener.listings.upcoming_earnings(symbol, today) for symbol in symbols}
+    reported = {symbol: screener.listings.past_reports(symbol, today) for symbol in symbols}
+    return thesis.catalysts(stocks, earnings=earnings, reported=reported), earnings
+
+
+def watchlist_events(stocks):
+    # Ask for the queue first, so a date saved in between is not missed.
+    pending = queue_earnings(us_symbols(stocks))
+    return dict(catalysts=upcoming_events(stocks)[0], pending=pending)
+
+
 @router.get('/api/watchlist/catalysts')
 def watchlist_catalysts():
     stocks, _ = named_watchlist()
-    return JSONResponse(dict(catalysts=thesis.catalysts(stocks)), headers=NO_STORE)
+    return JSONResponse(watchlist_events(stocks), headers=NO_STORE)
+
+
+@router.get('/api/stocks/{symbol}/events')
+def events_api(symbol: str):
+    stock = find(symbol)
+    code = stock['symbol']
+    listed = bool(us_symbols([stock]))
+    if listed:
+        fetch_earnings(code)
+    events, earnings = upcoming_events([stock])
+    return JSONResponse(dict(events=events, earnings=earnings.get(code),
+                             failed=listed and not screener.listings.earnings_checked(code)), headers=NO_STORE)
 
 
 @router.get('/stocks')
 def stocks_page(request: Request):
     stocks, error = named_watchlist()
     return templates.TemplateResponse(request=request, name='stocks.html', headers=NO_STORE,
-                                      context=dict(stocks=stocks, error=error, catalysts=thesis.catalysts(stocks),
+                                      context=dict(stocks=stocks, error=error, **watchlist_events(stocks),
                                                    compare_symbols=[s['symbol'] for s in stocks if not is_korean(s)][:5],
                                                    domestic=any(is_korean(s) for s in stocks)))
 

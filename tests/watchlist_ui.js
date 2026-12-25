@@ -29,12 +29,14 @@ const stocks = rows.map((row, i) => {
     high52_gap: -.15, per: [null, 12, 20][i], memo: '', spark: i ? [12,10] : [10,11,12] };
 });
 let thesisCalls = 0;
-let tick, url, saved, removed, calls = 0, calendarCalls = 0;
+let poll, tick, url, saved, removed, calls = 0, calendarCalls = 0;
 const window = new Node();
 const context = { document, window, URLSearchParams, location: { search: '', pathname: '/stocks' },
   history: { replaceState(a,b,value) { url = value; } },
   setInterval(fn, delay) { assert.equal(delay,15000); tick = fn; return 1; },
   clearInterval() { tick = null; },
+  setTimeout(fn, delay) { assert.equal(delay, 4000); poll = fn; return 1; },
+  clearTimeout() { poll = null; },
   async fetch(path, options) {
     let data = { stocks, session:'2026-12-11' };
     if (options.method === 'DELETE') removed = path;
@@ -50,8 +52,8 @@ const context = { document, window, URLSearchParams, location: { search: '', pat
         {symbol:'000660',relation:'partner',note:'두 번째 근거'}]}]};
     if (path === '/api/watchlist/catalysts') {
       calendarCalls++;
-      data = {catalysts: calendarCalls === 1 ? [] : [
-        {symbol:'005930', name:'삼성전자', when:'2027-01', event:'실적 발표', note:'확인'}
+      data = {pending: calendarCalls === 1, catalysts: calendarCalls === 1 ? [] : [
+        {symbol:'005930', symbols:['005930'], name:'삼성전자', when:'2027-01', event:'실적 발표', note:'확인', source:'출처'}
       ]};
     }
     if (path.startsWith('/api/quotes')) { calls++; data = { quotes: { A:{price:90} } }; }
@@ -130,13 +132,19 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(thesisCalls, 2);
   assert.equal(document.getElementById('watch-theses').hidden, true);
   assert.equal(calendarCalls, 1);
-  assert.match(calendar.children[0].textContent, /관심종목의 일정/);
+  assert.match(calendar.children[0].textContent, /확인된 일정이 없습니다/);
+  assert.match(document.getElementById('catalyst-status').textContent, /확인하는 중/);
+  // While dates are being collected only the calendar is read again.
+  await poll();
+  assert.equal(thesisCalls, 2); assert.equal(calendarCalls, 2); assert.equal(poll, null);
+  assert.equal(document.getElementById('catalyst-status').textContent, '');
   window.fire('storage', {key:'watchlist-changed'});
   await settle();
   assert.equal(thesisCalls, 3);
-  assert.equal(calendarCalls, 2);
+  assert.equal(calendarCalls, 3);
   const table = calendar.children[0].children[0];
   const row = table.children[1].children[0];
   assert.equal(row.children[1].children[0].href, '/stocks/005930');
   assert.equal(row.children[2].textContent, '실적 발표');
+  assert.equal(row.children[3].children[0].textContent, '출처');
 })().catch(error => { console.error(error); process.exitCode = 1; });

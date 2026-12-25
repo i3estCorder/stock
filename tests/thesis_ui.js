@@ -11,17 +11,19 @@ assert.match(view({thesis: saved, stale: true, latest: '2026-12-03'}).stale, /20
 assert.deepEqual(Object.values(positions), ['매수 관점', '매도 관점', '관망']);
 assert.deepEqual(Object.values(convictions), ['확신도 높음', '확신도 보통', '확신도 낮음']);
 
-async function testConflict(peers) {
+async function testConflict(peers, first, label = '01-28 (예상)') {
   const vm = require('node:vm');
   const fs = require('node:fs');
   const path = require('node:path');
   const elements = {};
+  let focused;
   function element() {
     return {
       children: [], attrs: {},
       append(child) { this.children.push(child); },
       replaceChildren() { this.children = []; },
-      setAttribute(key, value) { this.attrs[key] = value; },
+      setAttribute(key, value) { this.attrs[key] = value; }, removeAttribute(key) { delete this[key]; },
+      focus() { focused = this; }, scrollIntoView() {},
       addEventListener(type, callback) { this[type] = callback; }
     };
   }
@@ -35,6 +37,10 @@ async function testConflict(peers) {
     document, clearTimeout() {},
     setTimeout() { assert.fail('409 응답 뒤에는 상태를 다시 조회하지 않아야 합니다.'); },
     async fetch(url, {method}) {
+      if (url.endsWith('/events')) return {ok: true, json: async () => (first === null ? {failed: true, earnings: null, events: []} : {failed: false,
+        earnings: {when: '2027-01-28 (예상) 뉴욕 장 마감 후', source: 'Stock Analysis, 2026-12-25 확인'},
+        events: [first || {when: '날짜 미정', event: '미정', ai: true},
+          {day: '2027-01-28', when: '2027-01-28 (예상) 뉴욕 장 마감 후', event: '실적 발표', estimated: true, source: '출처', ai: false}]})};
       requests.push(method);
       if (method === 'POST') return {ok: false, status: 409, json: async () => ({detail: message})};
       return {ok: true, json: async () => url.endsWith('/checkup') ? {items: [{status:'bad'}, {status:'watch'}]} : url.endsWith('/history') ? {history: []} :
@@ -69,9 +75,25 @@ async function testConflict(peers) {
   assert.equal(alert.attrs.role, 'alert');
   assert.equal(alert.textContent, message);
   assert.deepEqual(requests, ['GET', 'GET', 'GET', 'POST']);
+  // Drawing the thesis or its error again leaves the earnings date alone.
+  assert.equal(elements['fact-event'].textContent, label);
+  if (first === null) {
+    assert.equal(elements['next-event'].hidden, true);
+    assert.equal(elements['event-note'].textContent, '오늘은 실적 발표일을 새로 확인하지 못했습니다.');
+    return;
+  }
+  assert.equal(elements['next-event'].textContent, `다음 일정 ${label} ${first?.event || '실적 발표'}`);
+  assert.equal(elements['next-event'].hidden, false);
+  assert.equal(elements['event-note'].textContent, (first?.event === '인도량' ? '다음 일정은 인도량입니다. ' : '') + '다음 실적 발표 2027-01-28 (예상) 뉴욕 장 마감 후 (출처 Stock Analysis, 2026-12-25 확인).');
+  if (first) return;
+  elements['fact-event'].onclick({preventDefault() {}});
+  assert.equal(focused, elements['event-note']);
 }
 
-Promise.all([testConflict(['MU', 'MRVL']), testConflict([]), testConflict()]).catch(error => {
+Promise.all([testConflict(['MU', 'MRVL']), testConflict([]), testConflict(),
+  testConflict([], {when: '2027년 1월 초 (추정)', day: null, event: '잠정실적', estimated: true, ai: true}, '2027년 1월 초 (추정)'),
+  testConflict([], {when: '2027-01-02 (추정)', day: '2027-01-02', event: '인도량', estimated: true, ai: true}, '01-02 (추정)'),
+  testConflict([], null, '확인 못 함')]).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

@@ -1,4 +1,5 @@
 """Generate and store a structured investment thesis."""
+from calendar import monthrange
 from datetime import date
 import math
 import re
@@ -247,30 +248,83 @@ def save(symbol, thesis, candidates=None):
         obsolete.unlink(missing_ok=True)
 
 
-def catalysts(stocks, today=None):
+WHEN = re.compile(r'(\d{4})-(\d{2})(?:-(\d{2}))?(?![\d-])|(\d{4})년 ?(\d{1,2})월(?: ?(\d{1,2})일)?')
+
+
+def event_day(when):
+    """(first possible day, whether the exact day is known), or (None, False)."""
+    match = WHEN.match(when)
+    if match:
+        year, month, day = match.groups()[:3] if match[1] else match.groups()[3:]
+        try:
+            return date(int(year), int(month), int(day or 1)), bool(day)
+        except ValueError:
+            pass
+    return None, False
+
+
+def event_order(when):
+    """(last possible day, rank within it), to sort events and drop past ones. Never shown.
+
+    Early, middle and late in a month end on the 10th, the 20th and the last day.
+    """
+    day, exact = event_day(when)
+    if exact or not day:
+        return day or date.max, 0
+    last = day.replace(day=monthrange(day.year, day.month)[1])
+    part = re.match(r'\s*(초|중순|하순|말)', when[WHEN.match(when).end():])
+    if not part:
+        return last, 2
+    return {'초': day.replace(day=10), '중순': day.replace(day=20)}.get(part[1], last), 1
+
+
+def same_report(item, related, report):
+    """Whether an AI event is the company's own earnings report of that ISO date."""
+    if '실적' not in item['event'] or any(name in item['event'] for name in related):
+        return False
+    day, exact = event_day(item['when'])
+    report = date.fromisoformat(report)
+    if exact:
+        return abs((day-report).days) <= 10
+    return day == report.replace(day=1)
+
+
+def catalysts(stocks, today=None, earnings=None, reported=None):
+    """Upcoming events by date, with month-only events in the order of `event_order`.
+
+    `earnings` and `reported` map US symbols to `listings.upcoming_earnings` and `listings.past_reports` results."""
     today = today or date.today()
     events = []
     aliases = company_aliases(stock_search.cached_catalog())
-    seen = set()
+    companies = {}
     for stock in stocks:
-        symbol = stock['symbol']
-        basis = aliases.get(symbol, symbol)
-        if basis in seen:
-            continue
-        seen.add(basis)
+        companies.setdefault(aliases.get(stock['symbol'], stock['symbol']), []).append(stock)
+    for basis, members in companies.items():
+        shared = dict(symbol=members[0]['symbol'], name=members[0]['name'], symbols=[s['symbol'] for s in members])
         saved = status(basis, None)['thesis']
-        for item in saved['catalysts'] if saved else []:
-            match = re.match(r'^(\d{4}-\d{2})(?:-(\d{2}))?(?![\d-])', item['when'])
-            day = None
-            if match:
-                try:
-                    day = date.fromisoformat(match[1] + '-' + (match[2] or '01'))
-                except ValueError:
-                    pass
-                if day and day < (today if match[2] else today.replace(day=1)):
-                    continue
-            events.append((day or date.max, dict(item, symbol=symbol, name=stock['name'],
-                when=item['when'] if day else '날짜 미정', estimated='(추정)' in item['when'])))
+        items = saved['catalysts'] if saved else []
+        # A thesis can also list the reports of related companies, by the first word of their name.
+        related = {re.split(r'[ (]', r['name'])[0] for r in saved['related']}-{''} if saved else set()
+        lister = next((s for s in members if (earnings or {}).get(s['symbol'])), None)
+        if lister:
+            report = earnings[lister['symbol']]
+            merged = [item for item in items if same_report(item, related, report['date'])]
+            items = [item for item in items if item not in merged]
+            owner = shared if merged else dict(symbol=lister['symbol'], name=lister['name'], symbols=[lister['symbol']])
+            events.append((event_order(report['date']), dict(
+                owner, day=report['date'], when=report['when'], event=merged[0]['event'] if merged else '실적 발표',
+                note=' '.join(item['note'] for item in merged if item['note']),
+                estimated=report['estimated'], source=report['source'], ai=bool(merged))))
+        past = [day for s in members for day in (reported or {}).get(s['symbol'], [])]
+        for item in items:
+            if any(same_report(item, related, day) for day in past):
+                continue
+            day, exact = event_day(item['when'])
+            if event_order(item['when'])[0] < today:
+                continue
+            events.append((event_order(item['when']), dict(item, **shared, day=day.isoformat() if exact else None,
+                                                 when=item['when'] if day else '날짜 미정',
+                                                 estimated='(추정)' in item['when'], source='', ai=True)))
     return [item for _, item in sorted(events, key=lambda row: row[0])]
 
 

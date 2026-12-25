@@ -39,18 +39,18 @@
 </section>
 <section class="stock-section" aria-labelledby="catalyst-title">
 <h2 id="catalyst-title">다가오는 일정</h2>
-<p id="catalyst-status" class="field-hint" role="status"></p>
-<div id="catalyst-calendar">
+<p id="catalyst-status" class="field-hint" role="status">{% if pending %}실적 발표일을 확인하는 중입니다.{% endif %}</p>
+<div id="catalyst-calendar" data-pending="{{ 'true' if pending else 'false' }}">
 {% if catalysts %}
 <div class="table-scroll catalyst-scroll"><table class="matches-table catalyst-table">
 <thead><tr><th scope="col">시기</th><th scope="col">종목</th><th scope="col">이벤트</th><th scope="col">메모</th></tr></thead>
-<tbody>{% for item in catalysts %}<tr data-event-symbol="{{ item.symbol }}">
+<tbody>{% for item in catalysts %}<tr data-event-symbol="{{ item.symbols|join(' ') }}">
 <td>{{ item.when }}</td><th scope="row" class="plain"><a href="/stocks/{{ item.symbol|urlencode }}">{{ item.name }}</a></th>
-<td>{{ item.event }}</td><td>{{ item.note }}</td>
+<td>{{ item.event }}</td><td>{{ item.note }}{% if item.source %}<div class="muted">{{ item.source }}</div>{% endif %}</td>
 </tr>{% endfor %}</tbody></table></div>
-{% else %}<p>투자 논리를 쓴 관심종목의 일정이 여기에 모입니다.</p>{% endif %}
+{% else %}<p>확인된 일정이 없습니다. 미국 종목의 실적 발표일은 자동으로 표시하고, 국내 종목과 그 밖의 일정은 투자 논리를 쓰면 여기에 모입니다.</p>{% endif %}
 </div>
 </section>
 <section class="stock-section" aria-labelledby="links-title"><h2 id="links-title">관심종목 연결</h2><div id="watch-links"></div></section>
 {% endblock %}
-{% block scripts %}<script src="/static/relations.js?v=2"></script><script src="/static/stocks.js?v=16"></script>{% endblock %}
+{% block scripts %}<script src="/static/relations.js?v=2"></script><script src="/static/stocks.js?v=18"></script>{% endblock %}
