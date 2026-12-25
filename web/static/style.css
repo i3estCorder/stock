@@ -569,6 +569,26 @@ html{scroll-padding-top:68px}
 .market-chart .insider-button.insider-bought { background:#d22c3c; color:white; font-weight:700; }
 .insider-button::before { content:none; }
 #filing-info p { white-space:pre-line; }
+#overheat { margin-top:28px; }
+#overheat h4 { margin:16px 0 0; font-size:14px; }
+.overheat-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 14px; margin:8px 0; }
+.overheat-head strong { color:var(--ink); font-size:18px; }
+.overheat-table small { display:block; color:var(--muted); font-weight:400; }
+.overheat-table .overheat-ahead { background:var(--head); }
+.overheat-table .thesis-badge.watch { margin-left:6px; }
+.overheat-table .overheat-few { color:var(--muted); }
+.overheat-date { white-space:nowrap; }
+.table-scroll:has(>#overheat-past[hidden]) { display:none; }
+/* Not the red and blue of rising and falling prices. */
+.thesis-badge.overheat-high { background:#fbe9c6; color:#6b4300; font-weight:700; }
+.thesis-badge.overheat-low { background:#e6defa; color:#4a2f8f; font-weight:700; }
+@media(max-width:620px) {
+  .overheat-table { white-space:normal; word-break:keep-all; }
+  .stock-page .overheat-table :is(th,td) { padding:8px 6px; }
+  .overheat-table .thesis-badge { white-space:nowrap; }
+  .overheat-table .thesis-badge.watch { display:block; margin:2px 0 0; }
+}
+@media print { .stock-page .overheat-table :is(th,td) { word-break:keep-all; overflow-wrap:normal; } }
 #moves { margin-top:28px; }
 .moves-table { white-space:normal; }
 .moves-table :is(th.plain,td) { vertical-align:top; }

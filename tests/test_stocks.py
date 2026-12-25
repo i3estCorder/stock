@@ -285,7 +285,11 @@ class StockTests(unittest.TestCase):
         with patch.object(stocks.candles,'chart',side_effect=ValueError('private')):
             r=self.client.get(url)
         self.assertEqual(r.status_code,503);self.assertNotIn('private',r.text)
+        with patch.object(stocks.candles,'chart',return_value=dict(points=[])),patch.object(stocks,'last_session',return_value=dt.date(2026,12,24)) as session:
+            self.assertEqual(self.client.get(url).json()['completed'],'2026-12-24')
+        session.assert_called_once_with(korean=False)
         page=self.client.get('/stocks/AAPL').text
+        self.assertIn('id="overheat"',page)
         self.assertIn('lightweight-charts.standalone.production.js',page)
         for text in ('전체 화면','상단 지표','하단 지표','chart_registry.js','chart_settings.js','settings-options','초기화'):self.assertIn(text,page)
 

@@ -1,5 +1,6 @@
 import datetime as dt
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
@@ -12,6 +13,9 @@ def candles(count):
 
 
 class IndicatorTests(unittest.TestCase):
+    def test_overheat_card(self):
+        subprocess.run(['node','tests/overheat_ui.js'],cwd=Path(__file__).resolve().parents[1],check=True)
+
     def test_technical_hand_calculations(self):
         import math
         import statistics

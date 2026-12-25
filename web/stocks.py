@@ -693,7 +693,9 @@ def candles_api(symbol: str, interval: str = '1d', extend: str = '0', adjusted: 
         result = candles.chart(stock['symbol'], interval, extend == '1', adjusted == '1')
     except (OSError, ValueError, KeyError, TypeError):
         raise HTTPException(503, '가격 데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.') from None
-    return JSONResponse(dict(symbol=stock['symbol'], name=stock['name'], **result), headers=NO_STORE)
+    # The last bar can still be changing; this is the last day past the app's own cutoff.
+    completed = last_session(korean=is_korean(stock)).isoformat()
+    return JSONResponse(dict(symbol=stock['symbol'], name=stock['name'], completed=completed, **result), headers=NO_STORE)
 
 
 def domestic_snapshot(symbol):
