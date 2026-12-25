@@ -95,7 +95,7 @@
 - 명령: 리스트 인자, shell 금지, stdin으로 프롬프트, timeout 600초.
 
 ```
-<claude> -p --settings {"disableAllHooks":true} --allowedTools WebSearch WebFetch --output-format json --json-schema <스키마>
+<claude> -p --settings {"disableAllHooks":true} --safe-mode --tools WebSearch,WebFetch --allowedTools WebSearch WebFetch --output-format json --json-schema <스키마>
 ```
 
 - `claude` 경로는 `CLAUDE_BIN`, `shutil.which('claude')`, `~/.local/bin/claude` 순으로 찾는다. launchd 서버는 PATH가 짧기 때문이다.

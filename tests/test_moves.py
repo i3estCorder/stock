@@ -141,6 +141,7 @@ class RequestTests(unittest.TestCase):
         command, options = self.run_cli.call_args.args[0], self.run_cli.call_args.kwargs
         self.assertEqual(command[command.index('--tools')+1], 'WebSearch,WebFetch')
         self.assertIn('--safe-mode', command)
+        self.assertIn(thesis.WEB_RULE, options['input'])
         # Nothing but the public name of the stock and the move calculated here.
         self.assertEqual(json.loads(options['input'].split('\n', 1)[1]),
                          dict(symbol='ABC', name='가나다', market='NASDAQ', date=DAY, change_percent=8.12))

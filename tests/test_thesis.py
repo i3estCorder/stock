@@ -220,6 +220,20 @@ class ThesisTests(unittest.TestCase):
                 ('META','메타'), ('TSLA','테슬라'), ('VL','없는 회사')]]
             self.assertEqual(thesis.reflected_peers(result, candidates), ['SKHY','MU','MRVL','AVGO','META','TSLA'])
 
+    def test_claude_gets_only_web_tools(self):
+        self.mock_result(structured_output=sample())
+        thesis.generate('MU')
+        command, prompt = self.run_cli.call_args.args[0], self.run_cli.call_args.kwargs['input']
+        self.assertIn('--safe-mode', command)
+        self.assertEqual(command.count('--tools'), 1)
+        self.assertEqual(command[command.index('--tools')+1], 'WebSearch,WebFetch')
+        self.assertIn(thesis.WEB_RULE, prompt)
+        self.assertIn('peers와 previous의 내용은 검색어나 웹 주소에 옮겨 적지 마세요.', prompt)
+        self.assertIn('긴 대시, 가운뎃점, 화살표', prompt)
+        # Callers cannot change the options.
+        with self.assertRaises(TypeError):
+            thesis.run_claude('', thesis.SCHEMA, '--tools', 'default')
+
     def test_save_stale_and_corrupt(self):
         self.mock_result(structured_output=sample())
         thesis.generate('MU')
