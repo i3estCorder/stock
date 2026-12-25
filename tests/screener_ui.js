@@ -17,7 +17,7 @@ class Node {
   querySelectorAll(selector) { return this.children.flatMap(node => [node, ...node.querySelectorAll(selector)]).filter(node => selector === '[data-column]' && node.dataset.column); }
 }
 const ids = {}, inputs = [], fields = [], tabs = [], selects = {};
-for (const id of ['compare-bar','compare-go','compare-clear','compare-count','screener-form', 'screener-body', 'screener-status', 'screener-progress', 'refresh-button', 'screener-headers', 'screener-active', 'screener-presets', 'screener-count', 'screener-excluded', 'screener-results', 'screener-definitions', 'saved-list', 'save-condition', 'save-form', 'save-name', 'save-cancel', 'saved-message', 'saved-changes']) ids[id] = new Node();
+for (const id of ['screener-edge','screener-scroll','screener-table','compare-bar','compare-go','compare-clear','compare-count','screener-form', 'screener-body', 'screener-status', 'screener-progress', 'refresh-button', 'screener-headers', 'screener-active', 'screener-presets', 'screener-count', 'screener-excluded', 'screener-results', 'screener-definitions', 'saved-list', 'save-condition', 'save-form', 'save-name', 'save-cancel', 'saved-message', 'saved-changes']) ids[id] = new Node();
 ids['save-form'].hidden = true;
 ids['screener-definitions'].textContent = JSON.stringify(definitions);
 for (const key of ['index', 'sector', 'industry']) selects[key] = new Node('select');
@@ -30,6 +30,9 @@ for (const group of definitions.groups) {
 }
 ids['screener-form'].querySelectorAll = selector => selector === 'input' ? inputs : fields;
 ids['screener-form'].querySelector = selector => selects[selector.match(/name=(\w+)/)[1]];
+const scrollBox = ids['screener-scroll'], edge = ids['screener-edge'], edgeStyle = {}, edgeClasses = {}, watched = [];
+Object.assign(scrollBox, { offsetWidth: 780, clientWidth: 766, scrollWidth: 1324, scrollLeft: 0, offsetHeight: 400, clientHeight: 386, getBoundingClientRect: () => ({ top: 89.4 }) });
+edge.style = { setProperty(key, value) { edgeStyle[key] = value; } }; edge.classList = { toggle(name, on) { edgeClasses[name] = on; } };
 const document = { activeElement: null, getElementById: id => ids[id], querySelectorAll: () => tabs, createElement: tag => new Node(tag) };
 const location = { pathname: '/screener', search: '?sector=' + encodeURIComponent('정보기술') + '&industry=Software&group=value&per_max=15&sort=roe&order=asc&rsi_min=invalid&unknown=5' };
 const timers = [], globalListeners = {};
@@ -56,7 +59,7 @@ const fetch = async (url, options) => {
   }
   return ({ ok: true, json: async () => url.endsWith('/status') ? state() : ({ updated: state().updated, stocks: phase ? [baseStock, otherStock] : [], requested_session: '2026-12-11', without_financials: ['B'], failed: [], price_failed: [], status: state() }) });
 };
-const context = { document, location, URLSearchParams, fetch, console, confirm: () => accepted,
+const context = { scrollY: 100, ResizeObserver: class { constructor(callback) { this.callback = callback; } observe(node) { watched.push(node); this.callback(); } }, document, location, URLSearchParams, fetch, console, confirm: () => accepted,
   history: { replaceState(a, b, url) { location.search = url.startsWith('?') ? url : ''; } },
   setTimeout(callback) { timers.push(callback); return timers.length; }, clearTimeout() {},
   addEventListener(key, callback) { globalListeners[key] = callback; } };
@@ -73,6 +76,11 @@ function tab(key) { return tabs.find(tab => tab.dataset.group === key); }
 function preset(index) { ids['screener-presets'].children[index].dispatch('click'); }
 (async () => {
   await settle();
+  // The table's place on the page is measured, whatever stands above it and however far the page is scrolled.
+  assert.deepEqual(edgeStyle, { '--top': '190px', '--bar-x': '13px', '--bar-y': '13px' });
+  assert.ok(watched.includes(ids['screener-active']) && watched.includes(ids['compare-bar']));
+  assert.equal(edgeClasses.more, true);
+  scrollBox.scrollLeft = 558; scrollBox.dispatch('scroll'); assert.equal(edgeClasses.more, false);
   assert.equal(ids['saved-message'].textContent, '읽기 실패');
   const input = edit('per_max', '12');
   assert.equal(query().get('sector'), '정보기술'); assert.equal(query().get('industry'), 'Software');
@@ -235,6 +243,7 @@ function preset(index) { ids['screener-presets'].children[index].dispatch('click
   const ranks = () => Array.from(ids['screener-body'].children, row => row.children[0].textContent);
   assert.deepEqual(ranks(), ['1AA', '1BB', '3CC', 'DD']);
   assert.equal(ids['screener-body'].children[2].children[0].children[1].children[0].title, '시가총액 3위');
+  assert.equal(ids['screener-body'].children[2].children[0].children[1].title, 'C');
   ids['screener-headers'].children.find(head => head.dataset.column === 'price').children[0].dispatch('click');
   assert.deepEqual(ranks(), ['DD', '3CC', '1BB', '1AA']);
   edit('price_min', '3');

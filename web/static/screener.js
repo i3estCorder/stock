@@ -248,6 +248,21 @@
     active.replaceChildren(...chips); active.hidden = !chips.length;
   }
   const compareBar = document.getElementById('compare-bar'), chosen = new Set();
+  const edge = document.getElementById('screener-edge'), scroller = document.getElementById('screener-scroll');
+  function markMore() {
+    edge.classList.toggle('more', scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 1);
+  }
+  // What stands above the table changes height, so its place is measured to keep the scrollbar on screen.
+  function fitTable() {
+    edge.style.setProperty('--top', Math.ceil(scroller.getBoundingClientRect().top + scrollY) + 'px');
+    edge.style.setProperty('--bar-x', scroller.offsetWidth - scroller.clientWidth - 1 + 'px');
+    edge.style.setProperty('--bar-y', scroller.offsetHeight - scroller.clientHeight - 1 + 'px');
+    markMore();
+  }
+  const resized = new ResizeObserver(fitTable);
+  for (const node of [status, bar, active, compareBar, document.getElementById('screener-count'), document.getElementById('screener-table')]) resized.observe(node);
+  addEventListener('resize', fitTable);
+  scroller.addEventListener('scroll', markMore, { passive: true });
   try {
     for (const symbol of JSON.parse(sessionStorage.getItem('compare-symbols') || '[]').slice(0, 5)) chosen.add(symbol);
   } catch {}
@@ -306,6 +321,7 @@
         rank.setAttribute('aria-label', rank.title);
       }
       head.scope = 'row'; link.href = '/stocks/' + encodeURIComponent(stock.symbol);
+      link.title = stock.name;
       link.append(rank, element('strong', stock.name), element('span', stock.symbol)); head.append(compareBox(stock), link);
       if (tracked?.previous && tracked.change.entered.some(entry => entry.symbol === stock.symbol)) link.append(element('span', '신규 편입', 'new-badge'));
       const run = tracked?.change.streaks[stock.symbol];

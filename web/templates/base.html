@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ko">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}주식 분석{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v=chart112"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}주식 분석{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v=chart113"></head>
 <body><header class="topbar"><a class="brand" href="/stocks"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 23 10 16 16 20 24 7 29 11"/></svg>주식 분석</a><nav aria-label="주 메뉴"><a href="/stocks" {% block stocks_active %}{% endblock %}>종목 검색</a><a href="/compare" {% block compare_active %}{% endblock %}>종목 비교</a><a href="/screener" {% block screener_active %}{% endblock %}>스크리너</a><a href="/market" {% block market_active %}{% endblock %}>시장</a><a href="/research" {% block research_active %}{% endblock %}>리서치</a><a href="/office" {% block office_active %}{% endblock %}>AI Office</a></nav><button id="quick-open" class="secondary" aria-haspopup="dialog">종목 찾기 <small id="quick-hint">Cmd K</small></button></header>
 <dialog id="finder-modal" aria-label="종목 찾기">
 <div class="quick-bar"><input id="quick-query" role="combobox" aria-label="종목 찾기" aria-expanded="true" aria-controls="quick-results" aria-autocomplete="list" autocomplete="off" placeholder="종목명이나 코드"><button id="quick-close" class="secondary">닫기</button></div>
